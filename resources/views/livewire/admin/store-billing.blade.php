@@ -104,8 +104,8 @@
         <!-- Main Content Area -->
         <main class="flex flex-1 overflow-hidden p-3 gap-3">
             
-            <!-- LEFT SECTION: Search & Cart (50%) -->
-            <aside class="w-1/2 flex flex-col bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden">
+            <!-- LEFT SECTION: Search & Cart (70%) -->
+            <aside class="w-[70%] flex flex-col bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden" style="width: 70%;">
                 {{-- Search Bar with Alpine Keyboard Navigation --}}
                 <div class="p-3 border-b border-slate-100 bg-slate-50/50"
                      x-data="{ highlightIndex: -1 }"
@@ -166,10 +166,25 @@
                                     onerror="this.onerror=null;this.src='https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSrn_80I-lMAa0pVBNmFmQ7VI6l4rr74JW-eQ&s';" 
                                     class="w-10 h-10 rounded object-cover border border-slate-100">
                                 <div class="flex-1">
-                                    <h5 class="text-xs font-bold text-slate-800">{{ $res['name'] }}</h5>
-                                    <p class="text-[10px] text-slate-500 font-mono">
-                                        {{ $res['code'] }} | 
-                                        <span class="font-bold {{ $res['stock'] <= 5 ? 'text-amber-500' : 'text-green-600' }}">Available: {{ $res['stock'] }}</span>
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <h5 class="text-xs font-bold text-slate-800">{{ $res['name'] }}</h5>
+                                        @if(!empty($res['brand']))
+                                            <span class="inline-flex items-center px-1.5 py-0.5 text-[9px] font-bold bg-blue-50 text-blue-700 border border-blue-200 rounded">
+                                                {{ $res['brand'] }}
+                                            </span>
+                                        @endif
+                                        @if(!empty($res['color']))
+                                            <span class="inline-flex items-center px-1.5 py-0.5 text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200 rounded">
+                                                {{ $res['color'] }}
+                                            </span>
+                                        @endif
+                                    </div>
+                                    <p class="text-[10px] text-slate-500 font-mono mt-0.5">
+                                        {{ $res['code'] }}
+                                        @if(!empty($res['model']))
+                                            | <span class="text-slate-600 font-medium">Model: {{ $res['model'] }}</span>
+                                        @endif
+                                        | <span class="font-bold {{ $res['stock'] <= 5 ? 'text-amber-500' : 'text-green-600' }}">Available: {{ $res['stock'] }}</span>
                                         @if(($res['pending'] ?? 0) > 0)
                                             | <span class="font-bold text-orange-500">Pending: {{ $res['pending'] }}</span>
                                         @endif
@@ -209,7 +224,19 @@
                                         </div>
                                         <div class="min-w-0">
                                             <h4 class="text-xs font-bold text-slate-700 break-words" title="{{ $item['name'] }}">{{ $item['name'] }}</h4>
-                                            <p class="text-[10px] text-slate-400 font-mono">{{ $item['code'] }}</p>
+                                            <div class="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                                <p class="text-[10px] text-slate-400 font-mono">{{ $item['code'] }}</p>
+                                                @if(!empty($item['brand']))
+                                                    <span class="inline-flex items-center px-1.5 py-0.2 text-[8.5px] font-bold bg-blue-50 text-blue-700 border border-blue-200 rounded">
+                                                        {{ $item['brand'] }}
+                                                    </span>
+                                                @endif
+                                                @if(!empty($item['color']))
+                                                    <span class="inline-flex items-center px-1.5 py-0.2 text-[8.5px] font-bold bg-amber-50 text-amber-700 border border-amber-200 rounded">
+                                                        {{ $item['color'] }}
+                                                    </span>
+                                                @endif
+                                            </div>
                                         </div>
                                     </div>
                                 </td>
@@ -375,8 +402,8 @@
                 </div>
             </aside>
 
-            <!-- RIGHT SECTION: Selections & Product Grid (50%) -->
-            <section class="w-1/2 flex flex-col gap-3 overflow-hidden">
+            <!-- RIGHT SECTION: Selections & Product Grid (30%) -->
+            <section class="w-[30%] flex flex-col gap-3 overflow-hidden" style="width: 30%;">
                 {{-- Selection Box (Customer/Price) --}}
                 <div class="bg-white p-3 rounded-lg shadow-sm border border-slate-200 space-y-3">
                     <div class="flex gap-3">
@@ -427,7 +454,7 @@
                     
                     {{-- Customer Balance Information --}}
                     @if($customerId && $customerId != '' && $selectedCustomer && $selectedCustomer->type != 'Walking Customer')
-                    <div class="p-3 bg-gradient-to-r from-slate-50 to-slate-100 border border-slate-200 rounded-lg grid grid-cols-4 gap-2">
+                    <div class="p-2 bg-gradient-to-r from-slate-50 to-slate-100 border border-slate-200 rounded-lg grid grid-cols-2 gap-1.5">
                         <div class="text-center p-2 bg-white rounded border border-slate-100">
                             <div class="text-[8px] font-black text-slate-400 uppercase tracking-wider mb-1">Opening Balance</div>
                             <div class="text-sm font-black text-slate-800">{{ number_format($customerOpeningBalanceDisplay, 2) }}</div>
@@ -464,7 +491,7 @@
 
                 {{-- Product Grid Area --}}
                 <div class="flex-1 overflow-y-auto custom-scrollbar pr-1">
-                    <div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 pb-2">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2 pb-2">
                         @if(strlen($search) >= 2)
                             @forelse($relatedProducts as $product)
                                 @php
@@ -493,7 +520,25 @@
 
                                     <div class="p-2.5 flex flex-col flex-1 bg-white">
                                         <p class="text-[9px] text-slate-400 font-mono uppercase mb-0.5">{{ $product['code'] }}</p>
-                                        <h3 class="text-[11px] font-bold text-slate-800 leading-tight mb-2 break-words" title="{{ $product['name'] }}">{{ $product['name'] }}</h3>
+                                        <h3 class="text-[11px] font-bold text-slate-800 leading-tight mb-1.5 break-words" title="{{ $product['name'] }}">{{ $product['name'] }}</h3>
+
+                                        <div class="flex items-center gap-1 flex-wrap mb-2">
+                                            @if(!empty($product['brand']))
+                                                <span class="inline-flex items-center px-1.5 py-0.5 text-[8.5px] font-bold bg-blue-50 text-blue-700 border border-blue-200 rounded">
+                                                    {{ $product['brand'] }}
+                                                </span>
+                                            @endif
+                                            @if(!empty($product['color']))
+                                                <span class="inline-flex items-center px-1.5 py-0.5 text-[8.5px] font-bold bg-amber-50 text-amber-700 border border-amber-200 rounded">
+                                                    {{ $product['color'] }}
+                                                </span>
+                                            @endif
+                                            @if(!empty($product['model']))
+                                                <span class="inline-flex items-center px-1.5 py-0.5 text-[8.5px] font-medium bg-slate-50 text-slate-600 border border-slate-200 rounded">
+                                                    {{ $product['model'] }}
+                                                </span>
+                                            @endif
+                                        </div>
 
                                         <div class="mt-auto flex items-end justify-between">
                                             <div class="flex flex-col">
@@ -1005,7 +1050,19 @@
                             <tr>
                                 <td>{{ $index + 1 }}</td>
                                 <td>{{ $item->product_code ?? '' }}</td>
-                                <td>{{ $item->product_name }}</td>
+                                <td>
+                                    {{ $item->product_name }}
+                                    @if(!empty($item->product?->brand?->brand_name) || !empty($item->product?->color))
+                                        <div style="font-size: 8.5px; color: #64748b; margin-top: 2px;">
+                                            @if(!empty($item->product?->brand?->brand_name))
+                                                <span style="display:inline-block; margin-right: 4px;"><strong>Brand:</strong> {{ $item->product->brand->brand_name }}</span>
+                                            @endif
+                                            @if(!empty($item->product?->color))
+                                                <span style="display:inline-block;"><strong>Color:</strong> {{ $item->product->color }}</span>
+                                            @endif
+                                        </div>
+                                    @endif
+                                </td>
                                 
                                 <td class="text-end">Rs.{{ number_format($item->unit_price, 2) }}</td>
                                 <td class="text-end">{{ $item->quantity }}</td>

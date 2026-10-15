@@ -556,6 +556,7 @@
                                             
                                             <th>Brand</th>
                                             <th>Model</th>
+                                            <th>Color</th>
                                             @if ($isStaff)
                                                 @if ($staffType === 'shop_staff')
                                                 <th>Wholesale Price</th>
@@ -590,6 +591,9 @@
                                             </td>
                                             <td wire:click="viewProductDetails({{ $product->id }})">
                                                 <span class="fw-medium text-dark">{{ $product->model }}</span>
+                                            </td>
+                                            <td wire:click="viewProductDetails({{ $product->id }})">
+                                                <span class="fw-medium text-dark">{{ $product->color ?: '-' }}</span>
                                             </td>
                                             @if ($isStaff)
                                                 @if ($staffType === 'shop_staff')
@@ -974,22 +978,55 @@
                                                 <div class="col-md-6">
                                                     <div class="info-item p-3 bg-light rounded-3">
                                                         <small class="text-muted d-block mb-1">Model</small>
-                                                        <span class="fw-semibold text-dark">{{ $viewProduct->model ??
-                                                            '-' }}</span>
+                                                        <span class="fw-semibold text-dark">{{ $viewProduct->model ?? '-' }}</span>
                                                     </div>
                                                 </div>
                                                 <div class="col-md-6">
                                                     <div class="info-item p-3 bg-light rounded-3">
                                                         <small class="text-muted d-block mb-1">Brand</small>
-                                                        <span class="fw-semibold text-dark">{{ $viewProduct->brand ??
-                                                            '-' }}</span>
+                                                        <span class="fw-semibold text-dark">{{ $viewProduct->brand ?? '-' }}</span>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <div class="info-item p-3 bg-light rounded-3">
+                                                        <small class="text-muted d-block mb-1">Color</small>
+                                                        <span class="fw-semibold text-dark">{{ $viewProduct->color ?? '-' }}</span>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <div class="info-item p-3 bg-light rounded-3">
+                                                        <small class="text-muted d-block mb-1">Unit</small>
+                                                        <span class="fw-semibold text-dark">{{ $viewProduct->unit ?? 'PCS' }}</span>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <div class="info-item p-3 bg-light rounded-3">
+                                                        <small class="text-muted d-block mb-1">G.W. (Gross Weight)</small>
+                                                        <span class="fw-semibold text-dark">{{ $viewProduct->gw ?? '-' }}</span>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <div class="info-item p-3 bg-light rounded-3">
+                                                        <small class="text-muted d-block mb-1">T. G. W (Total Weight)</small>
+                                                        <span class="fw-semibold text-dark">{{ $viewProduct->tgw ?? '-' }}</span>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <div class="info-item p-3 bg-light rounded-3">
+                                                        <small class="text-muted d-block mb-1">MEAS. (Measurement)</small>
+                                                        <span class="fw-semibold text-dark">{{ $viewProduct->meas ?? '-' }}</span>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <div class="info-item p-3 bg-light rounded-3">
+                                                        <small class="text-muted d-block mb-1">CTN/NO (Carton)</small>
+                                                        <span class="fw-semibold text-dark">{{ $viewProduct->ctn_no ?? '-' }}</span>
                                                     </div>
                                                 </div>
                                                 <div class="col-md-12">
                                                     <div class="info-item p-3 bg-light rounded-3">
                                                         <small class="text-muted d-block mb-1">Category</small>
-                                                        <span class="fw-semibold text-dark">{{ $viewProduct->category ??
-                                                            '-' }}</span>
+                                                        <span class="fw-semibold text-dark">{{ $viewProduct->category ?? '-' }}</span>
                                                     </div>
                                                 </div>
                                             </div>
@@ -1653,26 +1690,15 @@
                     <div class="modal-body p-4">
                         <div class="alert alert-info border-0 mb-4">
                             <h6 class="alert-heading fw-bold">
-                                <i class="bi bi-info-circle me-2"></i>Excel File Requirements
+                                <i class="bi bi-info-circle me-2"></i>Excel Import & Auto Product Code Generation
                             </h6>
                             <hr>
-                            <p class="mb-2">Your Excel file must contain the following columns:</p>
+                            <p class="mb-2">You can import your standard inventory template or supplier price lists:</p>
                             <ul class="mb-2">
-                                <li><strong>CODE</strong> - Product code (required, unique)</li>
-                                <li><strong>NAME</strong> - Product name (required)</li>
-                                <li><strong>SUPPLIER PRICE</strong> - Cost price (optional)</li>
-                                <li><strong>RETAIL PRICE</strong> - Retail selling price (optional)</li>
-                                <li><strong>WHOLESALE PRICE</strong> - Wholesale selling price (optional)</li>
-                                <li><strong>AVAILABLE STOCK</strong> - Product quantity in stock (optional)</li>
-                            </ul>
-                            <p class="mb-2"><strong>Note:</strong> Other product fields will be set to default values:
-                            </p>
-                            <ul class="mb-0">
-                                <li>Brand: Default Brand</li>
-                                <li>Category: Default Category</li>
-                                <li>Supplier: Default Supplier</li>
-                                <li>Status: Active</li>
-                                <li>If Available Stock is provided, Total Stock will be set to that value</li>
+                                <li><strong>Auto Code Generation:</strong> Product code is generated automatically as <code>DLB[SUPPLIER]-[PRODUCT]-[0001]</code> (e.g. <code>DLBRFW-CHAI-0001</code>).</li>
+                                <li><strong>Columns Supported:</strong> DESCRIPCION / NAME, SUPPLIER, MODEL, COLOR, BRAND, G.W., T. G. W, MEAS., CTN/NO, UNIT, QUANTITY, SUPPLIER PRICE, SELLING PRICE.</li>
+                                <li><strong>Auto-Creation:</strong> All new Suppliers and Brands are automatically registered.</li>
+                                <li><strong>Stock & Batches:</strong> Inventory stocks and active batches are initialized immediately with pricing.</li>
                             </ul>
                         </div>
 

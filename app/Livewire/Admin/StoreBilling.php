@@ -2,28 +2,28 @@
 
 namespace App\Livewire\Admin;
 
-use Livewire\Component;
-use Livewire\Attributes\Layout;
-use Livewire\Attributes\Title;
-use Livewire\WithFileUploads;
-use App\Models\Customer;
-use App\Models\ProductDetail;
-use App\Models\CategoryList;
 use App\Models\BrandList;
+use App\Models\CategoryList;
+use App\Models\Cheque;
+use App\Models\Customer;
+use App\Models\Payment;
+use App\Models\POSSession;
+use App\Models\ProductBatch;
+use App\Models\ProductDetail;
+use App\Models\ProductPrice;
+use App\Models\ProductStock;
 use App\Models\Sale;
 use App\Models\SaleItem;
-use App\Models\Payment;
-use App\Models\Cheque;
-use App\Models\POSSession;
-use App\Models\ProductStock;
-use App\Models\ProductBatch;
+use App\Models\Setting;
 use App\Services\FIFOStockService;
-
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Log;
-use Barryvdh\DomPDF\Facade\Pdf;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+use Livewire\WithFileUploads;
 
 #[Title('POS')]
 #[Layout('components.layouts.app')]
@@ -33,12 +33,16 @@ class StoreBilling extends Component
 
     // POS Session Management
     public $currentSession = null;
+
     public $showCloseRegisterModal = false;
+
     public $closeRegisterCash = 0;
+
     public $closeRegisterNotes = '';
 
     // Opening Cash Modal
     public $showOpeningCashModal = false;
+
     public $openingCashAmount = 0;
 
     // Session Summary Data
@@ -46,22 +50,33 @@ class StoreBilling extends Component
 
     // Basic Properties
     public $search = '';
+
     public $searchResults = [];
+
     public $relatedProducts = [];
+
     public $customerId = '';
+
     public $customerSearch = '';
+
     public $customerSearchResults = [];
+
     public $showCustomerSearchDropdown = false;
 
     // Categories and Products for Grid
     public $categories = [];
+
     public $selectedCategory = null;
+
     public $brands = [];
+
     public $selectedBrand = null;
+
     public $products = [];
 
     // UI: sliding panels for POS (opened via filter buttons)
     public $showCategoryPanel = false;
+
     public $showBrandPanel = false;
 
     // Cart Items
@@ -69,27 +84,43 @@ class StoreBilling extends Component
 
     // Customer Properties
     public $customers = [];
+
     public $selectedCustomer = null;
 
     // Customer Form (for new customer - only used in modal)
     public $customerName = '';
+
     public $customerPhone = '';
+
     public $customerEmail = '';
+
     public $customerAddress = '';
+
     public $customerType = 'retail';
+
     public $businessName = '';
+
     public $customerOpeningBalance = 0;
+
     public $customerOverpaidAmount = 0;
+
     public $showCustomerMoreInfo = false;
 
     // Customer Balance Properties (for selected customer display)
     public $customerOpeningBalanceDisplay = 0;
+
     public $customerDueAmountDisplay = 0;
+
     public $customerOverpaidAmountDisplay = 0;
+
     public $customerTotalDueDisplay = 0;
+
     public $showDueDetails = false;
+
     public $dueInvoiceCount = 0;
+
     public $returnedChequeCount = 0;
+
     public $returnedChequeAmount = 0;
 
     // Sale Properties
@@ -97,6 +128,7 @@ class StoreBilling extends Component
 
     // Payment Properties
     public $paymentMethod = 'cash'; // 'cash', 'credit', 'cheque', 'bank_transfer'
+
     public $paidAmount = 0;
 
     // Cash Payment
@@ -104,19 +136,27 @@ class StoreBilling extends Component
 
     // Cheque Payment
     public $cheques = [];
+
     public $tempChequeNumber = '';
+
     public $tempBankName = '';
+
     public $tempChequeDate = '';
+
     public $tempChequeAmount = 0;
+
     public $expandedChequeForm = false;
 
     // Bank Transfer Payment
     public $bankTransferAmount = 0;
+
     public $bankTransferBankName = '';
+
     public $bankTransferReferenceNumber = '';
 
     // Discount Properties
     public $additionalDiscount = 0;
+
     public $additionalDiscountType = 'fixed'; // 'fixed' or 'percentage'
 
     // Price Type Selection
@@ -127,24 +167,34 @@ class StoreBilling extends Component
 
     // Pagination
     public $currentPage = 1;
+
     public $perPage = 20;
 
     // Modals
     public $showSaleModal = false;
+
     public $showCustomerModal = false;
+
     public $showPaymentConfirmModal = false;
+
     public $showPaymentModal = false;
+
     public $lastSaleId = null;
+
     public $createdSale = null;
+
     public $pendingDueAmount = 0;
+
     public $autoPrintAfterSale = false;
 
     // Payment Modal Properties
     public $amountReceived = 0;
+
     public $paymentNotes = '';
 
     // Edit Mode Properties
     public $editingSaleId = null;
+
     public $editingSale = null;
 
     public function mount()
@@ -153,7 +203,7 @@ class StoreBilling extends Component
         $editId = request()->query('edit');
         if ($editId) {
             $this->editingSaleId = $editId;
-            $this->editingSale = Sale::with(['customer', 'items', 'payments'])->find($editId);
+            $this->editingSale = Sale::with(['customer', 'items.product.brand', 'payments'])->find($editId);
 
             if ($this->editingSale) {
                 // Load sale data
@@ -232,7 +282,7 @@ class StoreBilling extends Component
                                 }
                             } elseif ($payment->payment_method === 'bank_transfer') {
                                 $this->bankTransferAmount += $payment->amount;
-                                if (!$this->bankTransferBankName) {
+                                if (! $this->bankTransferBankName) {
                                     $this->bankTransferBankName = $payment->bank_name ?? '';
                                     $this->bankTransferReferenceNumber = $payment->payment_reference ?? '';
                                 }
@@ -271,18 +321,20 @@ class StoreBilling extends Component
                         'id' => $item->product_id,
                         'product_id' => $item->product_id,
                         'product_name' => $item->product_name,
-                        'key' => $item->product_id . '-' . $item->id,
+                        'key' => $item->product_id.'-'.$item->id,
                         'name' => $item->product_name,
                         'code' => $item->product_code ?? '',
+                        'brand' => $item->product?->brand?->brand_name ?? '',
+                        'color' => $item->product?->color ?? '',
                         'quantity' => $item->quantity,
                         'price' => $item->unit_price,
                         'discount' => $item->discount_per_unit ?? 0,
                         'total' => $item->total,
                         'variant_value' => $item->variant_value ?? '',
                         'variant_id' => $item->variant_id ?? null,
-                        'model' => '',
+                        'model' => $item->product?->model ?? '',
                         'stock' => $availableStock,
-                        'image' => '',
+                        'image' => $item->product?->image ?? '',
                         'retail_price' => $item->unit_price,
                         'wholesale_price' => 0,
                         'distributor_price' => 0,
@@ -348,10 +400,10 @@ class StoreBilling extends Component
 
                 DB::commit();
 
-                Log::info("Auto-closed past POS session (date: {$sessionDate}) for user: " . Auth::id());
+                Log::info("Auto-closed past POS session (date: {$sessionDate}) for user: ".Auth::id());
             } catch (\Exception $e) {
                 DB::rollBack();
-                Log::error("Failed to auto-close past session (date: {$sessionDate}): " . $e->getMessage());
+                Log::error("Failed to auto-close past session (date: {$sessionDate}): ".$e->getMessage());
             }
         }
 
@@ -359,7 +411,7 @@ class StoreBilling extends Component
         $this->currentSession = POSSession::getTodaySession(Auth::id());
 
         // If no session exists OR session is closed, auto-create with 0 cash in hand
-        if (!$this->currentSession || $this->currentSession->isClosed()) {
+        if (! $this->currentSession || $this->currentSession->isClosed()) {
             // Always start with 0 cash in hand for each day
             $this->openingCashAmount = 0;
 
@@ -389,12 +441,12 @@ class StoreBilling extends Component
                 DB::commit();
             } catch (\Exception $e) {
                 DB::rollBack();
-                Log::error('Failed to auto-initialize POS session: ' . $e->getMessage());
+                Log::error('Failed to auto-initialize POS session: '.$e->getMessage());
             }
         }
 
         $this->loadCustomers();
-        if (!$this->editingSaleId) {
+        if (! $this->editingSaleId) {
             $this->setDefaultCustomer();
         }
         $this->loadCategories();
@@ -421,7 +473,7 @@ class StoreBilling extends Component
     public function loadProducts()
     {
         // Fetch products which have stock either as single stock record or variant stocks
-        $query = ProductDetail::with(['stock', 'price', 'category', 'variant', 'stocks', 'prices'])
+        $query = ProductDetail::with(['stock', 'price', 'category', 'variant', 'stocks', 'prices', 'brand'])
             ->where(function ($q) {
                 $q->whereHas('stock', function ($sq) {
                     $sq->where('available_stock', '>', 0);
@@ -440,9 +492,13 @@ class StoreBilling extends Component
 
         if ($this->search) {
             $query->where(function ($q) {
-                $q->where('name', 'like', '%' . $this->search . '%')
-                    ->orWhere('code', 'like', '%' . $this->search . '%')
-                    ->orWhere('model', 'like', '%' . $this->search . '%');
+                $q->where('name', 'like', '%'.$this->search.'%')
+                    ->orWhere('code', 'like', '%'.$this->search.'%')
+                    ->orWhere('model', 'like', '%'.$this->search.'%')
+                    ->orWhere('color', 'like', '%'.$this->search.'%')
+                    ->orWhereHas('brand', function ($bq) {
+                        $bq->where('brand_name', 'like', '%'.$this->search.'%');
+                    });
             });
         }
 
@@ -462,14 +518,18 @@ class StoreBilling extends Component
                 // Map stocks by variant_value for quick lookup
                 $stocksByValue = [];
                 foreach ($product->stocks as $stock) {
-                    if (($stock->available_stock ?? 0) <= 0) continue;
+                    if (($stock->available_stock ?? 0) <= 0) {
+                        continue;
+                    }
                     $stocksByValue[$stock->variant_value] = $stock;
                 }
 
-                if (!empty($orderedValues)) {
+                if (! empty($orderedValues)) {
                     // Add variants in the DB-stored order
                     foreach ($orderedValues as $val) {
-                        if (!isset($stocksByValue[$val])) continue;
+                        if (! isset($stocksByValue[$val])) {
+                            continue;
+                        }
                         $stock = $stocksByValue[$val];
 
                         // find matching price record for this variant value if exists
@@ -488,13 +548,15 @@ class StoreBilling extends Component
                         $availableStock = max(0, ($stock->available_stock ?? 0) - $pendingQty);
 
                         $items[] = [
-                            'id' => $product->id . '::' . $stock->variant_value, // unique id per variant
+                            'id' => $product->id.'::'.$stock->variant_value, // unique id per variant
                             'product_id' => $product->id,
                             'variant_id' => $stock->variant_id,
                             'variant_value' => $stock->variant_value,
-                            'name' => $product->name . ' (' . $stock->variant_value . ')',
+                            'name' => $product->name.' ('.$stock->variant_value.')',
                             'code' => $product->code,
                             'model' => $product->model,
+                            'brand' => $product->brand?->brand_name ?? '',
+                            'color' => $product->color ?? '',
                             'price' => $priceValue,
                             'retail_price' => $priceRecord->retail_price ?? 0,
                             'wholesale_price' => $priceRecord->wholesale_price ?? 0,
@@ -506,7 +568,9 @@ class StoreBilling extends Component
 
                     // Append any stocks not listed in variant_values
                     foreach ($stocksByValue as $v => $stock) {
-                        if (in_array($v, $orderedValues)) continue;
+                        if (in_array($v, $orderedValues)) {
+                            continue;
+                        }
                         $priceRecord = $product->prices->firstWhere('variant_value', $stock->variant_value) ?? $product->price;
                         $priceValue = $this->getPriceValue($priceRecord);
 
@@ -521,13 +585,15 @@ class StoreBilling extends Component
                         $availableStock = max(0, ($stock->available_stock ?? 0) - $pendingQty);
 
                         $items[] = [
-                            'id' => $product->id . '::' . $stock->variant_value,
+                            'id' => $product->id.'::'.$stock->variant_value,
                             'product_id' => $product->id,
                             'variant_id' => $stock->variant_id,
                             'variant_value' => $stock->variant_value,
-                            'name' => $product->name . ' (' . $stock->variant_value . ')',
+                            'name' => $product->name.' ('.$stock->variant_value.')',
                             'code' => $product->code,
                             'model' => $product->model,
+                            'brand' => $product->brand?->brand_name ?? '',
+                            'color' => $product->color ?? '',
                             'price' => $priceValue,
                             'retail_price' => $priceRecord->retail_price ?? 0,
                             'wholesale_price' => $priceRecord->wholesale_price ?? 0,
@@ -539,7 +605,9 @@ class StoreBilling extends Component
                     }
                 } else {
                     foreach ($product->stocks as $stock) {
-                        if (($stock->available_stock ?? 0) <= 0) continue;
+                        if (($stock->available_stock ?? 0) <= 0) {
+                            continue;
+                        }
 
                         // find matching price record for this variant value if exists
                         $priceRecord = $product->prices->firstWhere('variant_value', $stock->variant_value) ?? $product->price;
@@ -557,13 +625,15 @@ class StoreBilling extends Component
                         $availableStock = max(0, ($stock->available_stock ?? 0) - $pendingQty);
 
                         $items[] = [
-                            'id' => $product->id . '::' . $stock->variant_value, // unique id per variant
+                            'id' => $product->id.'::'.$stock->variant_value, // unique id per variant
                             'product_id' => $product->id,
                             'variant_id' => $stock->variant_id,
                             'variant_value' => $stock->variant_value,
-                            'name' => $product->name . ' (' . $stock->variant_value . ')',
+                            'name' => $product->name.' ('.$stock->variant_value.')',
                             'code' => $product->code,
                             'model' => $product->model,
+                            'brand' => $product->brand?->brand_name ?? '',
+                            'color' => $product->color ?? '',
                             'price' => $priceValue,
                             'retail_price' => $priceRecord->retail_price ?? 0,
                             'wholesale_price' => $priceRecord->wholesale_price ?? 0,
@@ -599,6 +669,8 @@ class StoreBilling extends Component
                     'name' => $product->name,
                     'code' => $product->code,
                     'model' => $product->model,
+                    'brand' => $product->brand?->brand_name ?? '',
+                    'color' => $product->color ?? '',
                     'price' => $priceValue,
                     'retail_price' => $priceRecord->retail_price ?? 0,
                     'wholesale_price' => $priceRecord->wholesale_price ?? 0,
@@ -632,7 +704,7 @@ class StoreBilling extends Component
             $batchesByPrice = [];
             foreach ($batches as $batch) {
                 $price = $batch[$priceField] ?? 0;
-                if (!isset($batchesByPrice[$price])) {
+                if (! isset($batchesByPrice[$price])) {
                     $batchesByPrice[$price] = [
                         'quantity' => 0,
                         'batch_numbers' => [],
@@ -656,13 +728,15 @@ class StoreBilling extends Component
 
                 foreach ($batchesByPrice as $price => $info) {
                     $finalItems[] = [
-                        'id' => $item['id'] . '_price_' . $price,
+                        'id' => $item['id'].'_price_'.$price,
                         'product_id' => $productId,
                         'variant_id' => $variantId,
                         'variant_value' => $variantValue,
                         'name' => $item['name'],
                         'code' => $item['code'],
                         'model' => $item['model'] ?? null,
+                        'brand' => $item['brand'] ?? '',
+                        'color' => $item['color'] ?? '',
                         'price' => $price,
                         'retail_price' => $item['retail_price'] ?? 0,
                         'wholesale_price' => $item['wholesale_price'] ?? 0,
@@ -687,6 +761,7 @@ class StoreBilling extends Component
     public function getPagedProductsProperty()
     {
         $offset = ($this->currentPage - 1) * $this->perPage;
+
         return array_slice($this->products, $offset, $this->perPage);
     }
 
@@ -779,7 +854,7 @@ class StoreBilling extends Component
                 return [
                     'id' => $brand->id,
                     'brand_name' => $brand->brand_name,
-                    'products_count' => $brand->products_count
+                    'products_count' => $brand->products_count,
                 ];
             });
     }
@@ -836,7 +911,7 @@ class StoreBilling extends Component
                 ->where('key', 'cash_amount')
                 ->update([
                     'value' => $cashAmountRecord->value + $amount,
-                    'updated_at' => now()
+                    'updated_at' => now(),
                 ]);
         } else {
             // Create new record
@@ -844,7 +919,7 @@ class StoreBilling extends Component
                 'key' => 'cash_amount',
                 'value' => $amount,
                 'created_at' => now(),
-                'updated_at' => now()
+                'updated_at' => now(),
             ]);
         }
 
@@ -857,7 +932,7 @@ class StoreBilling extends Component
                 ->where('key', 'cash in hand')
                 ->update([
                     'value' => $cashInHandRecord->value + $amount,
-                    'updated_at' => now()
+                    'updated_at' => now(),
                 ]);
         } else {
             // Create new record
@@ -865,7 +940,7 @@ class StoreBilling extends Component
                 'key' => 'cash in hand',
                 'value' => $amount,
                 'created_at' => now(),
-                'updated_at' => now()
+                'updated_at' => now(),
             ]);
         }
     }
@@ -876,7 +951,7 @@ class StoreBilling extends Component
         // Find or create walking customer (only one)
         $walkingCustomer = Customer::where('name', 'Walking Customer')->first();
 
-        if (!$walkingCustomer) {
+        if (! $walkingCustomer) {
             $walkingCustomer = Customer::create([
                 'name' => 'Walking Customer',
                 'phone' => 'xxxxx', // Empty phone number
@@ -904,14 +979,14 @@ class StoreBilling extends Component
 
     private function formatCustomerDisplayName($customer)
     {
-        if (!$customer) {
+        if (! $customer) {
             return '';
         }
 
         $name = $customer->business_name ?: $customer->name;
         $phone = $customer->phone ?: 'N/A';
 
-        return $name . ' (' . $phone . ')';
+        return $name.' ('.$phone.')';
     }
 
     // Computed Properties for Totals
@@ -923,14 +998,14 @@ class StoreBilling extends Component
     public function getTotalDiscountProperty()
     {
         return collect($this->cart)->sum(function ($item) {
-            return ($item['discount'] * $item['quantity']);
+            return $item['discount'] * $item['quantity'];
         });
     }
 
     public function getTotalDiscountPercentageProperty()
     {
         $subtotalBeforeDiscount = collect($this->cart)->sum(function ($item) {
-            return ($item['price'] * $item['quantity']);
+            return $item['price'] * $item['quantity'];
         });
 
         if ($subtotalBeforeDiscount == 0) {
@@ -995,6 +1070,7 @@ class StoreBilling extends Component
         if ($this->paymentMethod === 'credit') {
             return $this->grandTotal;
         }
+
         return max(0, $this->grandTotal - floatval($this->totalPaidAmount));
     }
 
@@ -1029,6 +1105,7 @@ class StoreBilling extends Component
         if (strlen($term) < 1) {
             $this->customerSearchResults = [];
             $this->showCustomerSearchDropdown = false;
+
             return;
         }
 
@@ -1064,7 +1141,7 @@ class StoreBilling extends Component
     {
         $customer = Customer::find($customerId);
 
-        if (!$customer) {
+        if (! $customer) {
             return;
         }
 
@@ -1087,7 +1164,7 @@ class StoreBilling extends Component
             $this->dueInvoiceCount = Sale::where('customer_id', $this->customerId)
                 ->where('due_amount', '>', 0.01)
                 ->count();
-            
+
             $this->returnedChequeCount = Cheque::where('customer_id', $this->customerId)
                 ->where('status', 'return')
                 ->count();
@@ -1135,7 +1212,7 @@ class StoreBilling extends Component
             $this->customerDueAmountDisplay = 0;
             $this->customerOverpaidAmountDisplay = 0;
             $this->customerTotalDueDisplay = 0;
-            
+
             $this->dueInvoiceCount = 0;
             $this->returnedChequeCount = 0;
             $this->returnedChequeAmount = 0;
@@ -1225,6 +1302,7 @@ class StoreBilling extends Component
         $existingCheque = Cheque::where('cheque_number', $this->tempChequeNumber)->first();
         if ($existingCheque) {
             $this->showToast('error', 'Cheque number already exists. Please use a different cheque number.');
+
             return;
         }
 
@@ -1270,8 +1348,8 @@ class StoreBilling extends Component
     // Toggle Cheque Form Visibility
     public function toggleChequeForm()
     {
-        $this->expandedChequeForm = !$this->expandedChequeForm;
-        if (!$this->expandedChequeForm) {
+        $this->expandedChequeForm = ! $this->expandedChequeForm;
+        if (! $this->expandedChequeForm) {
             // Reset form when closing
             $this->tempChequeNumber = '';
             $this->tempBankName = '';
@@ -1388,9 +1466,9 @@ class StoreBilling extends Component
             $this->resetCustomerFields();
 
             // Show success toast notification
-            $this->showToast('success', 'Customer "' . $customer->name . '" created successfully!');
+            $this->showToast('success', 'Customer "'.$customer->name.'" created successfully!');
         } catch (\Exception $e) {
-            $this->showToast('error', 'Failed to create customer: ' . $e->getMessage());
+            $this->showToast('error', 'Failed to create customer: '.$e->getMessage());
         }
     }
 
@@ -1406,7 +1484,11 @@ class StoreBilling extends Component
                 $query->where(function ($q) use ($searchTerm) {
                     $q->where('name', 'like', "%{$searchTerm}%")
                         ->orWhere('code', 'like', "%{$searchTerm}%")
-                        ->orWhere('model', 'like', "%{$searchTerm}%");
+                        ->orWhere('model', 'like', "%{$searchTerm}%")
+                        ->orWhere('color', 'like', "%{$searchTerm}%")
+                        ->orWhereHas('brand', function ($bq) use ($searchTerm) {
+                            $bq->where('brand_name', 'like', "%{$searchTerm}%");
+                        });
                 })
                     // OR search by full term in variant values
                     ->orWhereHas('stocks', function ($q) use ($searchTerm) {
@@ -1446,7 +1528,7 @@ class StoreBilling extends Component
                         $sq->where('available_stock', '>', 0);
                     });
                 })
-                ->with(['stock', 'price', 'category', 'variant', 'stocks', 'prices'])
+                ->with(['stock', 'price', 'category', 'variant', 'stocks', 'prices', 'brand'])
                 ->get();
 
             // -- Bulk-fetch pending quantities in one query (fixes N+1) --
@@ -1465,9 +1547,9 @@ class StoreBilling extends Component
             }
 
             // -- Bulk-fetch batch details for non-variant products in one query (fixes N+1) --
-            $nonVariantProductIds = $matches->filter(fn($p) => !$p->variant_id)->pluck('id')->toArray();
+            $nonVariantProductIds = $matches->filter(fn ($p) => ! $p->variant_id)->pluck('id')->toArray();
             $batchMap = [];
-            if (!empty($nonVariantProductIds)) {
+            if (! empty($nonVariantProductIds)) {
                 $allBatches = ProductBatch::whereIn('product_id', $nonVariantProductIds)
                     ->where('status', 'active')
                     ->where('remaining_quantity', '>', 0)
@@ -1479,11 +1561,11 @@ class StoreBilling extends Component
                     ->get();
                 foreach ($allBatches as $batch) {
                     $batchMap[$batch->product_id][] = [
-                        'batch_number'       => $batch->batch_number,
-                        'remaining_quantity'  => $batch->remaining_quantity,
-                        'retail_price'        => $batch->retail_price ?? 0,
-                        'wholesale_price'     => $batch->wholesale_price ?? 0,
-                        'distributor_price'   => $batch->distributor_price ?? 0,
+                        'batch_number' => $batch->batch_number,
+                        'remaining_quantity' => $batch->remaining_quantity,
+                        'retail_price' => $batch->retail_price ?? 0,
+                        'wholesale_price' => $batch->wholesale_price ?? 0,
+                        'distributor_price' => $batch->distributor_price ?? 0,
                     ];
                 }
             }
@@ -1504,19 +1586,25 @@ class StoreBilling extends Component
                     $productMatched = (
                         mb_stripos($p->name, $searchWords[0]) !== false ||
                         mb_stripos($p->code, $searchTerm) !== false ||
-                        (!empty($p->model) && mb_stripos($p->model, $searchTerm) !== false)
+                        (! empty($p->model) && mb_stripos($p->model, $searchTerm) !== false)
                     );
 
                     $stocksToShow = collect($p->stocks)->filter(function ($stock) use ($productMatched, $searchTerm, $searchWords, $p) {
-                        if (($stock->available_stock ?? 0) <= 0) return false;
+                        if (($stock->available_stock ?? 0) <= 0) {
+                            return false;
+                        }
 
                         // Show all variants if product name/code matched
-                        if ($productMatched && count($searchWords) == 1) return true;
+                        if ($productMatched && count($searchWords) == 1) {
+                            return true;
+                        }
 
                         // For multi-word search, check if combined name matches
                         if (count($searchWords) > 1) {
-                            $combinedName = $p->name . ' ' . $stock->variant_value;
-                            if (mb_stripos($combinedName, $searchTerm) !== false) return true;
+                            $combinedName = $p->name.' '.$stock->variant_value;
+                            if (mb_stripos($combinedName, $searchTerm) !== false) {
+                                return true;
+                            }
                         }
 
                         // Show if variant value matches search term
@@ -1528,9 +1616,11 @@ class StoreBilling extends Component
                         $stocksByValue[$stock->variant_value] = $stock;
                     }
 
-                    if (!empty($orderedValues)) {
+                    if (! empty($orderedValues)) {
                         foreach ($orderedValues as $val) {
-                            if (!isset($stocksByValue[$val])) continue;
+                            if (! isset($stocksByValue[$val])) {
+                                continue;
+                            }
                             $stock = $stocksByValue[$val];
                             $priceRecord = $p->prices->firstWhere('variant_value', $stock->variant_value) ?? $p->price;
                             $priceValue = $this->getPriceValue($priceRecord);
@@ -1539,12 +1629,15 @@ class StoreBilling extends Component
                             $availableStock = max(0, ($stock->available_stock ?? 0) - $pendingQty);
 
                             $results[] = [
-                                'id' => $p->id . '::' . $stock->variant_value,
+                                'id' => $p->id.'::'.$stock->variant_value,
                                 'product_id' => $p->id,
                                 'variant_id' => $stock->variant_id,
                                 'variant_value' => $stock->variant_value,
-                                'name' => $p->name . ' ' . $stock->variant_value,
+                                'name' => $p->name.' '.$stock->variant_value,
                                 'code' => $p->code,
+                                'model' => $p->model,
+                                'brand' => $p->brand?->brand_name ?? '',
+                                'color' => $p->color ?? '',
                                 'image' => $p->image ?? '',
                                 'price' => $priceValue,
                                 'stock' => $availableStock,
@@ -1554,7 +1647,9 @@ class StoreBilling extends Component
 
                         // append any remaining stocks not in the variant list
                         foreach ($stocksByValue as $v => $stock) {
-                            if (in_array($v, $orderedValues)) continue;
+                            if (in_array($v, $orderedValues)) {
+                                continue;
+                            }
                             $priceRecord = $p->prices->firstWhere('variant_value', $stock->variant_value) ?? $p->price;
                             $priceValue = $this->getPriceValue($priceRecord);
 
@@ -1562,12 +1657,15 @@ class StoreBilling extends Component
                             $availableStock = max(0, ($stock->available_stock ?? 0) - $pendingQty);
 
                             $results[] = [
-                                'id' => $p->id . '::' . $stock->variant_value,
+                                'id' => $p->id.'::'.$stock->variant_value,
                                 'product_id' => $p->id,
                                 'variant_id' => $stock->variant_id,
                                 'variant_value' => $stock->variant_value,
-                                'name' => $p->name . ' ' . $stock->variant_value,
+                                'name' => $p->name.' '.$stock->variant_value,
                                 'code' => $p->code,
+                                'model' => $p->model,
+                                'brand' => $p->brand?->brand_name ?? '',
+                                'color' => $p->color ?? '',
                                 'image' => $p->image ?? '',
                                 'price' => $priceValue,
                                 'stock' => $availableStock,
@@ -1576,7 +1674,9 @@ class StoreBilling extends Component
                         }
                     } else {
                         foreach ($p->stocks as $stock) {
-                            if (($stock->available_stock ?? 0) <= 0) continue;
+                            if (($stock->available_stock ?? 0) <= 0) {
+                                continue;
+                            }
 
                             $priceRecord = $p->prices->firstWhere('variant_value', $stock->variant_value) ?? $p->price;
                             $priceValue = $this->getPriceValue($priceRecord);
@@ -1586,12 +1686,15 @@ class StoreBilling extends Component
                             $availableStock = max(0, ($stock->available_stock ?? 0) - $pendingQty);
 
                             $results[] = [
-                                'id' => $p->id . '::' . $stock->variant_value,
+                                'id' => $p->id.'::'.$stock->variant_value,
                                 'product_id' => $p->id,
                                 'variant_id' => $stock->variant_id,
                                 'variant_value' => $stock->variant_value,
-                                'name' => $p->name . ' ' . $stock->variant_value,
+                                'name' => $p->name.' '.$stock->variant_value,
                                 'code' => $p->code,
+                                'model' => $p->model,
+                                'brand' => $p->brand?->brand_name ?? '',
+                                'color' => $p->color ?? '',
                                 'image' => $p->image ?? '',
                                 'price' => $priceValue,
                                 'stock' => $availableStock,
@@ -1615,7 +1718,7 @@ class StoreBilling extends Component
                     $batchesByPrice = [];
                     foreach ($batches as $batch) {
                         $price = $batch[$priceField] ?? 0;
-                        if (!isset($batchesByPrice[$price])) {
+                        if (! isset($batchesByPrice[$price])) {
                             $batchesByPrice[$price] = [
                                 'quantity' => 0,
                                 'batch_numbers' => [],
@@ -1632,12 +1735,15 @@ class StoreBilling extends Component
                     if (count($batchesByPrice) > 1) {
                         foreach ($batchesByPrice as $price => $info) {
                             $results[] = [
-                                'id' => $p->id . '_price_' . $price,
+                                'id' => $p->id.'_price_'.$price,
                                 'product_id' => $p->id,
                                 'variant_id' => $p->variant_id ?? null,
                                 'variant_value' => null,
                                 'name' => $p->name,
                                 'code' => $p->code,
+                                'model' => $p->model,
+                                'brand' => $p->brand?->brand_name ?? '',
+                                'color' => $p->color ?? '',
                                 'image' => $p->image ?? '',
                                 'price' => $price,
                                 'stock' => min($info['quantity'], $availableStock),
@@ -1653,6 +1759,9 @@ class StoreBilling extends Component
                             'variant_value' => null,
                             'name' => $p->name,
                             'code' => $p->code,
+                            'model' => $p->model,
+                            'brand' => $p->brand?->brand_name ?? '',
+                            'color' => $p->color ?? '',
                             'image' => $p->image ?? '',
                             'price' => $this->getPriceValue($p->price),
                             'stock' => $availableStock,
@@ -1679,7 +1788,7 @@ class StoreBilling extends Component
                             $sq->where('available_stock', '>', 0);
                         });
                     })
-                    ->with(['stock', 'price'])
+                    ->with(['stock', 'price', 'brand'])
                     ->limit(6)
                     ->get();
 
@@ -1700,6 +1809,9 @@ class StoreBilling extends Component
                         'id' => $p->id,
                         'name' => $p->name,
                         'code' => $p->code,
+                        'model' => $p->model,
+                        'brand' => $p->brand?->brand_name ?? '',
+                        'color' => $p->color ?? '',
                         'image' => $p->image ?? '',
                         'price' => $this->getPriceValue($p->price),
                         'stock' => $availableStock,
@@ -1721,7 +1833,7 @@ class StoreBilling extends Component
      */
     private function getAvailableStockForEdit($productId, $variantValue = null)
     {
-        if (!$this->editingSaleId) {
+        if (! $this->editingSaleId) {
             return null; // Not editing, use regular stock check
         }
 
@@ -1757,6 +1869,7 @@ class StoreBilling extends Component
         // Check stock availability
         if ($availableStock <= 0) {
             $this->showToast('error', 'Not enough stock available!');
+
             return;
         }
 
@@ -1765,8 +1878,8 @@ class StoreBilling extends Component
 
         // Create unique cart ID that includes batch info if present
         $cartId = $product['id'];
-        if ($batchNumbers && !empty($batchNumbers)) {
-            $cartId .= '_batches_' . implode('_', $batchNumbers);
+        if ($batchNumbers && ! empty($batchNumbers)) {
+            $cartId .= '_batches_'.implode('_', $batchNumbers);
         }
 
         $existing = collect($this->cart)->firstWhere('id', $cartId);
@@ -1775,6 +1888,7 @@ class StoreBilling extends Component
             // Check if adding more exceeds stock (with edit mode adjustment)
             if (($existing['quantity'] + 1) > $availableStock) {
                 $this->showToast('error', 'Not enough stock available!');
+
                 return;
             }
 
@@ -1783,10 +1897,11 @@ class StoreBilling extends Component
                     $item['quantity'] += 1;
                     $item['total'] = ($item['price'] - $item['discount']) * $item['quantity'];
                     // Ensure key exists
-                    if (!isset($item['key'])) {
+                    if (! isset($item['key'])) {
                         $item['key'] = uniqid('cart_');
                     }
                 }
+
                 return $item;
             })->toArray();
         } else {
@@ -1801,6 +1916,8 @@ class StoreBilling extends Component
                 'name' => $product['name'],
                 'code' => $product['code'] ?? null,
                 'model' => $product['model'] ?? null,
+                'brand' => $product['brand'] ?? null,
+                'color' => $product['color'] ?? null,
                 'price' => $product['price'],
                 'quantity' => 1,
                 'discount' => $discountPrice,
@@ -1828,7 +1945,9 @@ class StoreBilling extends Component
     // Update Quantity
     public function updateQuantity($index, $quantity)
     {
-        if ($quantity < 1) $quantity = 1;
+        if ($quantity < 1) {
+            $quantity = 1;
+        }
 
         $baseProductId = $this->cart[$index]['product_id'];
         $variantValue = $this->cart[$index]['variant_value'] ?? null;
@@ -1838,7 +1957,8 @@ class StoreBilling extends Component
         $availableStock = $this->cart[$index]['stock'] + $allocatedStock;
 
         if ($quantity > $availableStock) {
-            $this->showToast('error', 'Not enough stock available! Maximum: ' . $availableStock);
+            $this->showToast('error', 'Not enough stock available! Maximum: '.$availableStock);
+
             return;
         }
 
@@ -1861,7 +1981,8 @@ class StoreBilling extends Component
         $availableStock = $this->cart[$index]['stock'] + $allocatedStock;
 
         if (($currentQuantity + 1) > $availableStock) {
-            $this->showToast('error', 'Not enough stock available! Maximum: ' . $availableStock);
+            $this->showToast('error', 'Not enough stock available! Maximum: '.$availableStock);
+
             return;
         }
 
@@ -1886,23 +2007,28 @@ class StoreBilling extends Component
         }
         $productId = $item['product_id'] ?? null;
         if ($productId) {
-            return (float) (\App\Models\ProductPrice::where('product_id', $productId)->value('supplier_price') ?? 0);
+            return (float) (ProductPrice::where('product_id', $productId)->value('supplier_price') ?? 0);
         }
+
         return 0;
     }
 
     // Update Price
     public function updatePrice($index, $price)
     {
-        if ($price < 0) $price = 0;
-        if (!isset($this->cart[$index])) return;
+        if ($price < 0) {
+            $price = 0;
+        }
+        if (! isset($this->cart[$index])) {
+            return;
+        }
 
         $cost = $this->getCartItemCost($this->cart[$index]);
         $currentDiscount = $this->cart[$index]['discount'] ?? 0;
         $effectivePrice = $price - $currentDiscount;
 
         if ($cost > 0) {
-            $minProfitPct = (float) \App\Models\Setting::getVal('min_profit_margin_pct', 40);
+            $minProfitPct = (float) Setting::getVal('min_profit_margin_pct', 40);
             $minPriceFloor = round($cost * (1 + $minProfitPct / 100), 2);
             $minAllowedPrice = $minPriceFloor + $currentDiscount;
 
@@ -1911,7 +2037,7 @@ class StoreBilling extends Component
                 $this->js("Swal.fire({
                     icon: 'warning',
                     title: 'Price Floor Limit',
-                    text: 'Unit price cannot be reduced below the minimum profit floor (Rs. " . number_format($minPriceFloor, 2) . " / " . $minProfitPct . "% profit margin).',
+                    text: 'Unit price cannot be reduced below the minimum profit floor (Rs. ".number_format($minPriceFloor, 2).' / '.$minProfitPct."% profit margin).',
                     timer: 3000,
                     showConfirmButton: false,
                     toast: true,
@@ -1937,9 +2063,11 @@ class StoreBilling extends Component
     // Update Discount - Auto-detects "10" as Rs.10 or "10%" as 10%
     public function updateDiscount($index, $discount)
     {
-        if (!isset($this->cart[$index])) return;
+        if (! isset($this->cart[$index])) {
+            return;
+        }
 
-        $discountValue = trim((string)$discount);
+        $discountValue = trim((string) $discount);
         $isPercentage = str_contains($discountValue, '%');
 
         // Check if percentage (contains %)
@@ -1950,8 +2078,8 @@ class StoreBilling extends Component
             $discountAmount = ($this->cart[$index]['price'] * $percentage) / 100;
         } else {
             // Fixed discount
-            $discountAmount = max(0, (float)$discountValue);
-            $discountAmount = min($discountAmount, (float)$this->cart[$index]['price']);
+            $discountAmount = max(0, (float) $discountValue);
+            $discountAmount = min($discountAmount, (float) $this->cart[$index]['price']);
         }
 
         $unitPrice = (float) $this->cart[$index]['price'];
@@ -1959,7 +2087,7 @@ class StoreBilling extends Component
         $effectivePrice = $unitPrice - $discountAmount;
 
         if ($cost > 0) {
-            $minProfitPct = (float) \App\Models\Setting::getVal('min_profit_margin_pct', 40);
+            $minProfitPct = (float) Setting::getVal('min_profit_margin_pct', 40);
             $minPriceFloor = round($cost * (1 + $minProfitPct / 100), 2);
             $maxAllowedDiscount = max(0, round($unitPrice - $minPriceFloor, 2));
 
@@ -1972,7 +2100,7 @@ class StoreBilling extends Component
                 $this->js("Swal.fire({
                     icon: 'warning',
                     title: 'Maximum Discount Applied',
-                    text: 'Discount adjusted to maximum allowable discount of Rs. " . number_format($maxAllowedDiscount, 2) . " (Min floor price Rs. " . number_format($minPriceFloor, 2) . " / " . $minProfitPct . "% profit margin).',
+                    text: 'Discount adjusted to maximum allowable discount of Rs. ".number_format($maxAllowedDiscount, 2).' (Min floor price Rs. '.number_format($minPriceFloor, 2).' / '.$minProfitPct."% profit margin).',
                     timer: 3000,
                     showConfirmButton: false,
                     toast: true,
@@ -2027,28 +2155,34 @@ class StoreBilling extends Component
     {
         if ($value === '') {
             $this->additionalDiscount = 0;
+
             return;
         }
 
         if ($value < 0) {
             $this->additionalDiscount = 0;
+
             return;
         }
 
         if ($this->additionalDiscountType === 'percentage' && $value > 100) {
             $this->additionalDiscount = 100;
+
             return;
         }
 
         if ($this->additionalDiscountType === 'fixed' && $value > $this->subtotalAfterItemDiscounts) {
             $this->additionalDiscount = $this->subtotalAfterItemDiscounts;
+
             return;
         }
     }
 
     // ------------------ Sale Discount Modal ------------------
     public $showSaleDiscountModal = false;
+
     public $saleDiscountType = 'fixed';
+
     public $saleDiscountValue = 0;
 
     public function openSaleDiscountModal()
@@ -2063,21 +2197,22 @@ class StoreBilling extends Component
         // Validate based on discount type
         if ($this->saleDiscountType === 'percentage') {
             $this->validate([
-                'saleDiscountValue' => 'required|numeric|min:0|max:100'
+                'saleDiscountValue' => 'required|numeric|min:0|max:100',
             ], [
-                'saleDiscountValue.max' => 'Percentage discount cannot exceed 100%'
+                'saleDiscountValue.max' => 'Percentage discount cannot exceed 100%',
             ]);
 
             $this->additionalDiscountType = 'percentage';
             $this->additionalDiscount = $this->saleDiscountValue;
         } else {
             $this->validate([
-                'saleDiscountValue' => 'required|numeric|min:0'
+                'saleDiscountValue' => 'required|numeric|min:0',
             ]);
 
             // For fixed amount, ensure it doesn't exceed subtotal
             if ($this->saleDiscountValue > $this->subtotalAfterItemDiscounts) {
-                session()->flash('error', 'Discount amount cannot exceed total sale amount (Rs. ' . number_format($this->subtotalAfterItemDiscounts, 2) . ')');
+                session()->flash('error', 'Discount amount cannot exceed total sale amount (Rs. '.number_format($this->subtotalAfterItemDiscounts, 2).')');
+
                 return;
             }
 
@@ -2108,11 +2243,12 @@ class StoreBilling extends Component
     {
         if (empty($this->cart)) {
             $this->showToast('error', 'Please add at least one product to the sale.');
+
             return;
         }
 
         // If no customer selected, use walking customer
-        if (!$this->selectedCustomer && !$this->customerId) {
+        if (! $this->selectedCustomer && ! $this->customerId) {
             $this->setDefaultCustomer();
         }
 
@@ -2139,31 +2275,36 @@ class StoreBilling extends Component
         // Validate payment method
         if (empty($this->paymentMethod)) {
             $this->showToast('error', 'Please select a payment method.');
+
             return;
         }
 
         // Validate payment method specific fields
         if ($this->paymentMethod === 'cash') {
             if ($this->amountReceived < $this->grandTotal) {
-                $this->showToast('error', 'Amount received must be at least Rs. ' . number_format($this->grandTotal, 2));
+                $this->showToast('error', 'Amount received must be at least Rs. '.number_format($this->grandTotal, 2));
+
                 return;
             }
         } elseif ($this->paymentMethod === 'cheque') {
             if (empty($this->cheques)) {
                 $this->showToast('error', 'Please add at least one cheque.');
+
                 return;
             }
             // Allow cheque amounts >= grand total (including overpayment)
             $totalCheques = round(collect($this->cheques)->sum('amount'), 2);
             $grand = round($this->grandTotal, 2);
             if ($totalCheques < $grand) {
-                $this->showToast('error', 'Total cheque amount must be at least Rs. ' . number_format($this->grandTotal, 2));
+                $this->showToast('error', 'Total cheque amount must be at least Rs. '.number_format($this->grandTotal, 2));
+
                 return;
             }
         } elseif ($this->paymentMethod === 'multiple') {
             $totalMultiple = ($this->cashAmount ?? 0) + collect($this->cheques)->sum('amount');
             if ($totalMultiple <= 0) {
                 $this->showToast('error', 'Please specify a cash amount or add at least one cheque.');
+
                 return;
             }
             // Allow overpayment in multiple payments
@@ -2171,6 +2312,7 @@ class StoreBilling extends Component
         } elseif ($this->paymentMethod === 'bank_transfer') {
             if ($this->bankTransferAmount <= 0) {
                 $this->showToast('error', 'Please enter bank transfer amount.');
+
                 return;
             }
             // Allow overpayment in bank transfers (removed check that prevented exceeding grand total)
@@ -2182,7 +2324,7 @@ class StoreBilling extends Component
         }
 
         // Add payment notes to sale notes
-        if (!empty($this->paymentNotes)) {
+        if (! empty($this->paymentNotes)) {
             $this->notes = $this->paymentNotes;
         }
 
@@ -2199,31 +2341,36 @@ class StoreBilling extends Component
         // Validate payment method
         if (empty($this->paymentMethod)) {
             $this->showToast('error', 'Please select a payment method.');
+
             return;
         }
 
         // Validate payment method specific fields
         if ($this->paymentMethod === 'cash') {
             if ($this->amountReceived < $this->grandTotal) {
-                $this->showToast('error', 'Amount received must be at least Rs. ' . number_format($this->grandTotal, 2));
+                $this->showToast('error', 'Amount received must be at least Rs. '.number_format($this->grandTotal, 2));
+
                 return;
             }
         } elseif ($this->paymentMethod === 'cheque') {
             if (empty($this->cheques)) {
                 $this->showToast('error', 'Please add at least one cheque.');
+
                 return;
             }
             // Allow cheque amounts >= grand total (including overpayment)
             $totalCheques = round(collect($this->cheques)->sum('amount'), 2);
             $grand = round($this->grandTotal, 2);
             if ($totalCheques < $grand) {
-                $this->showToast('error', 'Total cheque amount must be at least Rs. ' . number_format($this->grandTotal, 2));
+                $this->showToast('error', 'Total cheque amount must be at least Rs. '.number_format($this->grandTotal, 2));
+
                 return;
             }
         } elseif ($this->paymentMethod === 'multiple') {
             $totalMultiple = ($this->cashAmount ?? 0) + collect($this->cheques)->sum('amount');
             if ($totalMultiple <= 0) {
                 $this->showToast('error', 'Please specify a cash amount or add at least one cheque.');
+
                 return;
             }
             // Allow overpayment in multiple payments
@@ -2231,6 +2378,7 @@ class StoreBilling extends Component
         } elseif ($this->paymentMethod === 'bank_transfer') {
             if ($this->bankTransferAmount <= 0) {
                 $this->showToast('error', 'Please enter bank transfer amount.');
+
                 return;
             }
             // Allow overpayment in bank transfers (removed check that prevented exceeding grand total)
@@ -2242,7 +2390,7 @@ class StoreBilling extends Component
         }
 
         // Add payment notes to sale notes
-        if (!empty($this->paymentNotes)) {
+        if (! empty($this->paymentNotes)) {
             $this->notes = $this->paymentNotes;
         }
 
@@ -2283,7 +2431,7 @@ class StoreBilling extends Component
                 'totalPaid' => $this->totalPaidAmount,
                 'amountReceived' => $this->amountReceived,
                 'cheques' => $this->cheques,
-                'bankTransfer' => ['amount' => $this->bankTransferAmount, 'ref' => $this->bankTransferReferenceNumber]
+                'bankTransfer' => ['amount' => $this->bankTransferAmount, 'ref' => $this->bankTransferReferenceNumber],
             ]);
 
             DB::beginTransaction();
@@ -2291,8 +2439,9 @@ class StoreBilling extends Component
             // Get customer data
             $customer = $this->selectedCustomer ?? Customer::find($this->customerId);
 
-            if (!$customer) {
+            if (! $customer) {
                 $this->showToast('error', 'Customer not found.');
+
                 return;
             }
 
@@ -2300,8 +2449,9 @@ class StoreBilling extends Component
             if ($this->editingSaleId) {
                 // UPDATE EXISTING SALE
                 $sale = Sale::find($this->editingSaleId);
-                if (!$sale) {
+                if (! $sale) {
                     $this->showToast('error', 'Sale not found.');
+
                     return;
                 }
 
@@ -2439,7 +2589,7 @@ class StoreBilling extends Component
                     'user_id' => Auth::id(),
                     'status' => 'confirm',
                     'sale_type' => 'pos',
-                    'delivery_status' => 'delivered'
+                    'delivery_status' => 'delivered',
                 ]);
             }
 
@@ -2483,9 +2633,10 @@ class StoreBilling extends Component
                         'quantity' => $quantity,
                         'variant_id' => $variantId,
                         'variant_value' => $variantValue,
-                        'error' => $e->getMessage()
+                        'error' => $e->getMessage(),
                     ]);
-                    $this->showToast('error', 'Stock deduction failed: ' . $e->getMessage());
+                    $this->showToast('error', 'Stock deduction failed: '.$e->getMessage());
+
                     return;
                 }
             }
@@ -2495,7 +2646,7 @@ class StoreBilling extends Component
 
                 if ($this->paymentMethod === 'multiple') {
                     // Create a cash payment for the cash portion (if any)
-                    if (!empty($this->cashAmount) && (float)$this->cashAmount > 0) {
+                    if (! empty($this->cashAmount) && (float) $this->cashAmount > 0) {
                         $cashPayment = Payment::create([
                             'customer_id' => $customer->id,
                             'sale_id' => $sale->id,
@@ -2503,11 +2654,11 @@ class StoreBilling extends Component
                             'payment_method' => 'cash',
                             'payment_date' => now(),
                             'is_completed' => true,
-                            'status' =>  'paid',
+                            'status' => 'paid',
                         ]);
 
                         $cashPayment->update([
-                            'payment_reference' => 'CASH-' . now()->format('YmdHis'),
+                            'payment_reference' => 'CASH-'.now()->format('YmdHis'),
                         ]);
 
                         // Update cash in hands - add cash payment
@@ -2523,7 +2674,7 @@ class StoreBilling extends Component
                             'payment_method' => 'cheque',
                             'payment_date' => now(),
                             'is_completed' => true,
-                            'status' =>  'paid',
+                            'status' => 'paid',
                         ]);
 
                         Cheque::create([
@@ -2537,7 +2688,7 @@ class StoreBilling extends Component
                         ]);
 
                         $chPayment->update([
-                            'payment_reference' => 'CHQ-' . ($cheque['number'] ?? ''),
+                            'payment_reference' => 'CHQ-'.($cheque['number'] ?? ''),
                             'bank_name' => $cheque['bank_name'] ?? null,
                         ]);
                     }
@@ -2550,13 +2701,13 @@ class StoreBilling extends Component
                         'payment_method' => $this->paymentMethod,
                         'payment_date' => now(),
                         'is_completed' => true,
-                        'status' =>  'paid',
+                        'status' => 'paid',
                     ]);
 
                     // Handle payment method specific data
                     if ($this->paymentMethod === 'cash') {
                         $payment->update([
-                            'payment_reference' => 'CASH-' . now()->format('YmdHis'),
+                            'payment_reference' => 'CASH-'.now()->format('YmdHis'),
                         ]);
 
                         // Update cash in hands - add cash payment
@@ -2576,12 +2727,12 @@ class StoreBilling extends Component
                         }
 
                         $payment->update([
-                            'payment_reference' => 'CHQ-' . collect($this->cheques)->pluck('number')->implode(','),
+                            'payment_reference' => 'CHQ-'.collect($this->cheques)->pluck('number')->implode(','),
                             'bank_name' => collect($this->cheques)->pluck('bank_name')->unique()->implode(', '),
                         ]);
                     } elseif ($this->paymentMethod === 'bank_transfer') {
                         $payment->update([
-                            'payment_reference' => $this->bankTransferReferenceNumber ?: 'BANK-' . now()->format('YmdHis'),
+                            'payment_reference' => $this->bankTransferReferenceNumber ?: 'BANK-'.now()->format('YmdHis'),
                             'bank_name' => $this->bankTransferBankName,
                             'transfer_date' => now(),
                             'transfer_reference' => $this->bankTransferReferenceNumber,
@@ -2598,7 +2749,7 @@ class StoreBilling extends Component
 
                 // Handle Credit Sales (due amount gets added to customer's due_amount)
                 // SKIP for edits — due amount was already adjusted in the edit block above
-                if ($dueAmount > 0 && !$this->editingSaleId) {
+                if ($dueAmount > 0 && ! $this->editingSaleId) {
                     // Add due amount to customer's due_amount column
                     $customer->due_amount = ($customer->due_amount ?? 0) + $dueAmount;
 
@@ -2638,7 +2789,7 @@ class StoreBilling extends Component
 
                         // Distribute the amount among old pending sales
                         if ($amountToDistribute > 0) {
-                            $oldSales = \App\Models\Sale::where('customer_id', $customer->id)
+                            $oldSales = Sale::where('customer_id', $customer->id)
                                 ->where('id', '!=', $sale->id)
                                 ->whereIn('payment_status', ['pending', 'partial'])
                                 ->where('due_amount', '>', 0)
@@ -2646,17 +2797,19 @@ class StoreBilling extends Component
                                 ->get();
 
                             foreach ($oldSales as $oldSale) {
-                                if ($amountToDistribute <= 0) break;
-                                
+                                if ($amountToDistribute <= 0) {
+                                    break;
+                                }
+
                                 $oldSaleDue = floatval($oldSale->due_amount);
                                 $payAmount = min($oldSaleDue, $amountToDistribute);
-                                
+
                                 $newDue = $oldSaleDue - $payAmount;
                                 $oldSale->due_amount = $newDue;
                                 $oldSale->payment_status = $newDue <= 0.01 ? 'paid' : 'partial';
                                 $oldSale->payment_type = $newDue <= 0.01 ? 'full' : 'partial';
                                 $oldSale->save();
-                                
+
                                 $amountToDistribute -= $payAmount;
                             }
                         }
@@ -2720,18 +2873,18 @@ class StoreBilling extends Component
                 // Recalculate expected cash (cash difference will stay null until close)
                 $this->currentSession->calculateDifference();
             } catch (\Exception $e) {
-                Log::error('Failed to update POS session after sale: ' . $e->getMessage());
+                Log::error('Failed to update POS session after sale: '.$e->getMessage());
             }
 
             $this->lastSaleId = $sale->id;
             $this->createdSale = Sale::with(['customer', 'items', 'payments'])->find($sale->id);
             $this->showSaleModal = true;
 
-            $isEditMode = (bool)$this->editingSaleId;
+            $isEditMode = (bool) $this->editingSaleId;
             $actionType = $isEditMode ? 'updated' : 'created';
-            $statusMessage = 'Sale ' . $actionType . ' successfully! Payment status: ' . ucfirst($this->paymentStatus);
+            $statusMessage = 'Sale '.$actionType.' successfully! Payment status: '.ucfirst($this->paymentStatus);
             if ($this->dueAmount > 0) {
-                $statusMessage .= ' | Due Amount: Rs.' . number_format($this->dueAmount, 2);
+                $statusMessage .= ' | Due Amount: Rs.'.number_format($this->dueAmount, 2);
             }
 
             // Clear cart and reset payment fields after successful sale
@@ -2752,9 +2905,10 @@ class StoreBilling extends Component
             if ($isEditMode) {
                 $this->js("
                     setTimeout(() => {
-                        window.location.href = '" . route('admin.pos-sales') . "';
+                        window.location.href = '".route('admin.pos-sales')."';
                     }, 1500);
                 ");
+
                 return;
             }
 
@@ -2784,15 +2938,16 @@ class StoreBilling extends Component
                 'amountReceived' => $this->amountReceived,
                 'totalPaidAmount' => $this->totalPaidAmount,
             ]);
-            $this->showToast('error', 'Failed to create sale: ' . addslashes($e->getMessage()) . ' (see server logs)');
+            $this->showToast('error', 'Failed to create sale: '.addslashes($e->getMessage()).' (see server logs)');
         }
     }
 
     // Download Invoice
     public function downloadInvoice()
     {
-        if (!$this->lastSaleId) {
+        if (! $this->lastSaleId) {
             $this->showToast('error', 'No sale found to download.');
+
             return;
         }
 
@@ -2800,13 +2955,14 @@ class StoreBilling extends Component
             $q->with('product');
         }])->find($this->lastSaleId);
 
-        if (!$sale) {
+        if (! $sale) {
             $this->showToast('error', 'Sale not found.');
+
             return;
         }
 
         $showDueDetails = $this->showDueDetails;
-        $pdf = PDF::loadView('receipts.download', compact('sale', 'showDueDetails'));
+        $pdf = Pdf::loadView('receipts.download', compact('sale', 'showDueDetails'));
         $pdf->setPaper('a4', 'portrait');
         $pdf->setOption('dpi', 150);
         $pdf->setOption('defaultFont', 'sans-serif');
@@ -2815,15 +2971,16 @@ class StoreBilling extends Component
             function () use ($pdf) {
                 echo $pdf->output();
             },
-            'invoice-' . $sale->invoice_number . '.pdf'
+            'invoice-'.$sale->invoice_number.'.pdf'
         );
     }
 
     // Print Sale Receipt
     public function printSaleReceipt()
     {
-        if (!$this->createdSale) {
+        if (! $this->createdSale) {
             $this->showToast('error', 'No sale found to print.');
+
             return;
         }
 
@@ -2831,8 +2988,9 @@ class StoreBilling extends Component
             $q->with('product');
         }])->find($this->createdSale->id);
 
-        if (!$sale) {
+        if (! $sale) {
             $this->showToast('error', 'Sale not found.');
+
             return;
         }
 
@@ -2845,7 +3003,7 @@ class StoreBilling extends Component
         $showDue = $this->showDueDetails ? '?show_due=1' : '';
         // Open print page in new window
         $this->js("
-            const printUrl = '" . route('admin.print.sale', $sale->id) . $showDue . "';
+            const printUrl = '".route('admin.print.sale', $sale->id).$showDue."';
             const printWindow = window.open(printUrl, '_blank', 'width=800,height=600');
             if (printWindow) {
                 printWindow.focus();
@@ -2856,8 +3014,9 @@ class StoreBilling extends Component
     // Download Close Register Report
     public function downloadCloseRegisterReport()
     {
-        if (!$this->currentSession) {
+        if (! $this->currentSession) {
             $this->showToast('error', 'No session found to download.');
+
             return;
         }
 
@@ -2870,13 +3029,13 @@ class StoreBilling extends Component
             'user' => Auth::user()->name,
         ];
 
-        $pdf = PDF::loadView('admin.pos.close-register-report', $sessionData);
+        $pdf = Pdf::loadView('admin.pos.close-register-report', $sessionData);
 
         return response()->streamDownload(
             function () use ($pdf) {
                 echo $pdf->output();
             },
-            'close-register-' . now()->format('Y-m-d-His') . '.pdf'
+            'close-register-'.now()->format('Y-m-d-His').'.pdf'
         );
     }
 
@@ -2927,7 +3086,7 @@ class StoreBilling extends Component
                     'status' => 'open',
                     'opening_cash' => $this->openingCashAmount,
                     'closed_at' => null,
-                    'notes' => ($existingSession->notes ? $existingSession->notes . ' | ' : '') . 'Reopened with opening cash: Rs. ' . number_format($this->openingCashAmount, 2)
+                    'notes' => ($existingSession->notes ? $existingSession->notes.' | ' : '').'Reopened with opening cash: Rs. '.number_format($this->openingCashAmount, 2),
                 ]);
                 $this->currentSession = $existingSession;
                 $message = 'POS Session Reopened!';
@@ -2946,14 +3105,14 @@ class StoreBilling extends Component
                         ->where('key', 'cash_amount')
                         ->update([
                             'value' => $this->openingCashAmount,
-                            'updated_at' => now()
+                            'updated_at' => now(),
                         ]);
                 } else {
                     DB::table('cash_in_hands')->insert([
                         'key' => 'cash_amount',
                         'value' => $this->openingCashAmount,
                         'created_at' => now(),
-                        'updated_at' => now()
+                        'updated_at' => now(),
                     ]);
                 }
             }
@@ -2963,11 +3122,11 @@ class StoreBilling extends Component
             // Close the modal
             $this->showOpeningCashModal = false;
 
-            $this->showToast('success', $message . ' - Opening cash: Rs. ' . number_format($this->openingCashAmount, 2));
+            $this->showToast('success', $message.' - Opening cash: Rs. '.number_format($this->openingCashAmount, 2));
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Failed to open/reopen POS session: ' . $e->getMessage());
-            $this->showToast('error', 'Failed to start POS session: ' . addslashes($e->getMessage()));
+            Log::error('Failed to open/reopen POS session: '.$e->getMessage());
+            $this->showToast('error', 'Failed to start POS session: '.addslashes($e->getMessage()));
         }
     }
 
@@ -2980,14 +3139,16 @@ class StoreBilling extends Component
         $this->currentSession = POSSession::getTodaySession(Auth::id());
 
         // If no session exists, show info message
-        if (!$this->currentSession) {
+        if (! $this->currentSession) {
             $this->showToast('info', 'No Active Session - Please open a POS session first by accessing the POS page.');
+
             return;
         }
 
         // If session is already closed, show alert
         if ($this->currentSession->isClosed()) {
             $this->showToast('warning', 'Register Already Closed - The POS register has already been closed for today. You cannot access the close register function again.');
+
             return;
         }
 
@@ -3206,7 +3367,7 @@ class StoreBilling extends Component
                 ->where('status', 'open')
                 ->first();
 
-            if (!$this->currentSession) {
+            if (! $this->currentSession) {
                 DB::rollBack();
 
                 session()->flash('error', 'No active POS session found.');
@@ -3244,14 +3405,14 @@ class StoreBilling extends Component
                         ->where('key', $key)
                         ->update([
                             'value' => $expectedClosingCash,
-                            'updated_at' => now()
+                            'updated_at' => now(),
                         ]);
                 } else {
                     DB::table('cash_in_hands')->insert([
                         'key' => $key,
                         'value' => $expectedClosingCash,
                         'created_at' => now(),
-                        'updated_at' => now()
+                        'updated_at' => now(),
                     ]);
                 }
             }
@@ -3262,15 +3423,15 @@ class StoreBilling extends Component
             $this->showCloseRegisterModal = false;
 
             // Flash success message
-            session()->flash('success', 'POS register closed successfully! Closing cash: Rs. ' . number_format($expectedClosingCash, 2));
+            session()->flash('success', 'POS register closed successfully! Closing cash: Rs. '.number_format($expectedClosingCash, 2));
 
             // Redirect to dashboard
             return redirect()->route('admin.dashboard');
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Failed to close POS session: ' . $e->getMessage());
+            Log::error('Failed to close POS session: '.$e->getMessage());
 
-            session()->flash('error', 'Failed to close register: ' . $e->getMessage());
+            session()->flash('error', 'Failed to close register: '.$e->getMessage());
 
             return redirect()->route('admin.dashboard');
         }
@@ -3289,10 +3450,10 @@ class StoreBilling extends Component
             ->where('status', 'closed')
             ->first();
 
-        if (!$session) {
+        if (! $session) {
             return response()->json([
                 'success' => false,
-                'message' => 'No closed POS session found for today.'
+                'message' => 'No closed POS session found for today.',
             ], 404);
         }
 
@@ -3313,27 +3474,26 @@ class StoreBilling extends Component
                 'expected_cash' => 0,
                 'cash_difference' => 0,
                 'notes' => null,
-                'closed_at' => null
+                'closed_at' => null,
             ]);
 
             return response()->json([
                 'success' => true,
-                'message' => 'POS session reopened successfully. All transaction data has been reset.'
+                'message' => 'POS session reopened successfully. All transaction data has been reset.',
             ]);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to reopen POS session: ' . $e->getMessage()
+                'message' => 'Failed to reopen POS session: '.$e->getMessage(),
             ], 500);
         }
     }
 
-
     /**
      * Show toast notification (POS-friendly alternative to SweetAlert)
-     * 
-     * @param string $type - 'success', 'error', 'warning', 'info'
-     * @param string $message - The message to display
+     *
+     * @param  string  $type  - 'success', 'error', 'warning', 'info'
+     * @param  string  $message  - The message to display
      */
     private function showToast($type, $message)
     {
@@ -3375,8 +3535,8 @@ class StoreBilling extends Component
 
     /**
      * Get image URL with caching and fallback
-     * 
-     * @param string $imagePath - The image path from database
+     *
+     * @param  string  $imagePath  - The image path from database
      * @return string - The processed image URL
      */
     public function getImageUrl($imagePath)
@@ -3403,12 +3563,14 @@ class StoreBilling extends Component
         // Check if it's already a full URL
         if (str_starts_with($imagePath, 'http://') || str_starts_with($imagePath, 'https://')) {
             $imageCache[$cacheKey] = $imagePath;
+
             return $imagePath;
         }
 
         // Otherwise, treat it as a local asset path
         $assetUrl = asset($imagePath);
         $imageCache[$cacheKey] = $assetUrl;
+
         return $assetUrl;
     }
 

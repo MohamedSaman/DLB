@@ -4,9 +4,9 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasOne;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class ProductDetail extends Model
 {
@@ -25,6 +25,12 @@ class ProductDetail extends Model
         'category_id',
         'supplier_id',
         'variant_id',
+        'color',
+        'gw',
+        'tgw',
+        'meas',
+        'ctn_no',
+        'unit',
     ];
 
     public function price(): HasOne

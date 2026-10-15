@@ -2,39 +2,44 @@
 
 namespace App\Imports;
 
+use App\Models\BrandList;
+use App\Models\CategoryList;
+use App\Models\ProductBatch;
 use App\Models\ProductDetail;
 use App\Models\ProductPrice;
 use App\Models\ProductStock;
-use App\Models\ProductVariant;
-use App\Models\BrandList;
-use App\Models\CategoryList;
 use App\Models\ProductSupplier;
+use App\Models\ProductVariant;
+use App\Models\Setting;
+use App\Services\ProductCodeService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Validator;
 use Maatwebsite\Excel\Concerns\ToCollection;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
-use Maatwebsite\Excel\Concerns\WithValidation;
-use Maatwebsite\Excel\Concerns\SkipsOnFailure;
-use Maatwebsite\Excel\Concerns\SkipsFailures;
-use Maatwebsite\Excel\Validators\Failure;
 
-class ProductsImportWithVariants implements ToCollection, WithHeadingRow, WithValidation, SkipsOnFailure
+class ProductsImportWithVariants implements ToCollection, WithHeadingRow
 {
-    use SkipsFailures;
-
     private $successCount = 0;
+
     private $skipCount = 0;
+
     private $errors = [];
+
+    private $reservedCodes = [];
 
     // Default IDs for related records
     private $defaultBrandId;
+
     private $defaultCategoryId;
+
     private $defaultSupplierId;
+
+    private $companyCode = 'DLB';
 
     public function __construct()
     {
+        $this->companyCode = Setting::getVal('company_code', 'DLB');
         $this->initializeDefaults();
     }
 
@@ -45,14 +50,12 @@ class ProductsImportWithVariants implements ToCollection, WithHeadingRow, WithVa
     {
         // Get or create default brand
         $this->defaultBrandId = BrandList::firstOrCreate(
-            ['brand_name' => 'Default Brand'],
-            ['status' => 'active']
+            ['brand_name' => 'Default Brand']
         )->id;
 
         // Get or create default category
         $this->defaultCategoryId = CategoryList::firstOrCreate(
-            ['category_name' => 'Default Category'],
-            ['status' => 'active']
+            ['category_name' => 'General']
         )->id;
 
         // Get or create default supplier
@@ -62,7 +65,7 @@ class ProductsImportWithVariants implements ToCollection, WithHeadingRow, WithVa
                 'phone' => '0000000000',
                 'email' => 'default@supplier.com',
                 'address' => 'Default Address',
-                'status' => 'active'
+                'status' => 'active',
             ]
         )->id;
     }
@@ -73,119 +76,204 @@ class ProductsImportWithVariants implements ToCollection, WithHeadingRow, WithVa
     public function collection(Collection $rows)
     {
         foreach ($rows as $index => $row) {
+            $rowNum = $index + 2;
+
             try {
+                // Extract common field aliases
+                $name = trim((string) ($row['descripcion'] ?? $row['description'] ?? $row['name'] ?? $row['product_name'] ?? ''));
+                $supplierRaw = trim((string) ($row['supplier'] ?? $row['supplier_name'] ?? ''));
+                $model = trim((string) ($row['model'] ?? ''));
+
+                // Skip trailing/empty rows
+                if (empty($name) && empty($supplierRaw) && empty($model)) {
+                    continue;
+                }
+
+                if (empty($name)) {
+                    $name = ! empty($model) ? $model : 'Product '.$rowNum;
+                }
+
                 DB::beginTransaction();
 
-                // Skip if product code is missing
-                if (empty($row['code'])) {
-                    $this->skipCount++;
-                    $this->errors[] = "Row " . ($index + 2) . ": Product code is required";
-                    DB::rollBack();
-                    continue;
+                // Resolve Supplier
+                $supplierId = ! empty($supplierRaw) ? $this->resolveSupplier($supplierRaw) : $this->defaultSupplierId;
+
+                // Resolve Brand (if brand column is empty, fallback to supplier or default)
+                $brandRaw = trim((string) ($row['brand'] ?? $row['brand_name'] ?? ''));
+                if (empty($brandRaw)) {
+                    $brandRaw = ! empty($supplierRaw) ? $supplierRaw : 'Default Brand';
                 }
+                $brandId = $this->resolveBrand($brandRaw);
 
-                // Check if product already exists
-                $existingProduct = ProductDetail::where('code', $row['code'])->first();
-                if ($existingProduct) {
-                    $this->skipCount++;
-                    $this->errors[] = "Row " . ($index + 2) . ": Product code '{$row['code']}' already exists";
-                    DB::rollBack();
-                    continue;
+                // Resolve Category
+                $categoryRaw = trim((string) ($row['category'] ?? $row['category_name'] ?? ''));
+                if (empty($categoryRaw)) {
+                    $categoryRaw = 'General';
                 }
+                $categoryId = $this->resolveCategory($categoryRaw);
 
-                // Determine pricing mode based on presence of variant_name
-                $pricingMode = !empty($row['variant_name']) ? 'variant' : 'single';
+                // Product Code generation / resolution
+                $code = trim((string) ($row['code'] ?? ''));
+                if (empty($code)) {
+                    $code = ProductCodeService::generateCode($supplierRaw ?: $supplierId, $name, $this->companyCode, $this->reservedCodes);
+                }
+                $this->reservedCodes[] = $code;
 
-                // Resolve foreign keys
-                $brandId = $this->resolveBrand($row['brand'] ?? null);
-                $categoryId = $this->resolveCategory($row['category'] ?? null);
-                $supplierId = $this->resolveSupplier($row['supplier'] ?? null);
-                $variantId = null;
+                // Additional details
+                $color = ! empty($row['color']) ? trim((string) $row['color']) : null;
+                $gw = isset($row['gw']) ? trim((string) $row['gw']) : (isset($row['g_w']) ? trim((string) $row['g_w']) : null);
+                $tgw = isset($row['t_g_w']) ? trim((string) $row['t_g_w']) : (isset($row['tgw']) ? trim((string) $row['tgw']) : null);
+                $meas = isset($row['meas']) ? trim((string) $row['meas']) : null;
+                $ctnNo = isset($row['ctnno']) ? trim((string) $row['ctnno']) : (isset($row['ctn_no']) ? trim((string) $row['ctn_no']) : null);
+                $unit = ! empty($row['unit']) ? trim((string) $row['unit']) : 'PCS';
+                $description = ! empty($row['description']) ? trim((string) $row['description']) : (! empty($row['descripcion']) ? trim((string) $row['descripcion']) : $name);
 
-                // Step 1: Create the product
-                $product = ProductDetail::create([
-                    'code' => $row['code'],
-                    'name' => $row['name'] ?? 'Unnamed Product',
-                    'model' => $row['model'] ?? null,
-                    'image' => $row['image'] ?? null,
-                    'description' => $row['description'] ?? null,
-                    'barcode' => $row['barcode'] ?? null,
-                    'status' => $row['status'] ?? 'active',
-                    'brand_id' => $brandId,
-                    'category_id' => $categoryId,
-                    'supplier_id' => $supplierId,
-                    'variant_id' => null, // Will be set if variant-based
-                ]);
+                // Check if product already exists with this code
+                $product = ProductDetail::where('code', $code)->first();
 
-                if ($pricingMode === 'single') {
-                    // Single pricing mode
-                    $this->createSinglePricing($product, $row);
+                if ($product) {
+                    // Update existing product
+                    $product->update([
+                        'name' => $name,
+                        'model' => $model ?: $product->model,
+                        'color' => $color ?: $product->color,
+                        'description' => $description,
+                        'gw' => $gw ?: $product->gw,
+                        'tgw' => $tgw ?: $product->tgw,
+                        'meas' => $meas ?: $product->meas,
+                        'ctn_no' => $ctnNo ?: $product->ctn_no,
+                        'unit' => $unit ?: $product->unit,
+                        'brand_id' => $brandId,
+                        'category_id' => $categoryId,
+                        'supplier_id' => $supplierId,
+                    ]);
                 } else {
-                    // Variant-based pricing
-                    $variantId = $this->resolveOrCreateVariant($row['variant_name'], $row['variant_values'] ?? null);
-                    
-                    // Update product with variant_id
-                    $product->update(['variant_id' => $variantId]);
+                    // Create new product
+                    $product = ProductDetail::create([
+                        'code' => $code,
+                        'name' => $name,
+                        'model' => ! empty($model) ? $model : null,
+                        'color' => $color,
+                        'image' => $row['image'] ?? null,
+                        'description' => $description,
+                        'barcode' => ! empty($row['barcode']) ? trim((string) $row['barcode']) : null,
+                        'gw' => $gw,
+                        'tgw' => $tgw,
+                        'meas' => $meas,
+                        'ctn_no' => $ctnNo,
+                        'unit' => $unit,
+                        'status' => $row['status'] ?? 'active',
+                        'sale_bonus' => 0.00,
+                        'brand_id' => $brandId,
+                        'category_id' => $categoryId,
+                        'supplier_id' => $supplierId,
+                        'variant_id' => null,
+                    ]);
+                }
 
+                // Check variant pricing vs single pricing
+                $hasVariants = ! empty($row['variant_name']);
+                if ($hasVariants) {
+                    $variantId = $this->resolveOrCreateVariant($row['variant_name'], $row['variant_values'] ?? null);
+                    $product->update(['variant_id' => $variantId]);
                     $this->createVariantPricing($product, $variantId, $row);
+                } else {
+                    $this->createOrUpdateSinglePricing($product, $row);
                 }
 
                 DB::commit();
                 $this->successCount++;
 
-                Log::info("Product imported successfully", [
-                    'code' => $row['code'],
-                    'name' => $row['name'],
-                    'pricing_mode' => $pricingMode
+                Log::info('Product imported/updated successfully', [
+                    'code' => $code,
+                    'name' => $name,
                 ]);
 
             } catch (\Exception $e) {
                 DB::rollBack();
                 $this->skipCount++;
-                $this->errors[] = "Row " . ($index + 2) . ": " . $e->getMessage();
-                
-                Log::error("Product import failed", [
-                    'row' => $index + 2,
-                    'code' => $row['code'] ?? 'unknown',
-                    'error' => $e->getMessage()
+                $this->errors[] = "Row {$rowNum}: ".$e->getMessage();
+
+                Log::error('Product import failed', [
+                    'row' => $rowNum,
+                    'error' => $e->getMessage(),
                 ]);
             }
         }
     }
 
     /**
-     * Create single pricing and stock
+     * Create or update single pricing, stock, and batch records
      */
-    private function createSinglePricing($product, $row)
+    private function createOrUpdateSinglePricing($product, $row)
     {
-        // Create price record
-        ProductPrice::create([
-            'product_id' => $product->id,
-            'variant_id' => null,
-            'variant_value' => null,
-            'pricing_mode' => 'single',
-            'supplier_price' => $row['supplier_price'] ?? 0,
-            'selling_price' => $row['retail_price'] ?? $row['supplier_price'] ?? 0,
-            'retail_price' => $row['retail_price'] ?? 0,
-            'wholesale_price' => $row['wholesale_price'] ?? 0,
-            'distributor_price' => $row['distributor_price'] ?? 0,
-            'discount_price' => $row['discount_price'] ?? 0,
-        ]);
+        $supplierPrice = (float) ($row['supplier_price'] ?? $row['cost_price'] ?? $row['cost'] ?? 0);
+        $sellingPrice = (float) ($row['selling_price'] ?? $row['retail_price'] ?? $row['sale_price'] ?? $supplierPrice);
+        $retailPrice = (float) ($row['retail_price'] ?? $sellingPrice);
+        $wholesalePrice = (float) ($row['wholesale_price'] ?? $sellingPrice);
+        $distributorPrice = (float) ($row['distributor_price'] ?? $sellingPrice);
+        $discountPrice = (float) ($row['discount_price'] ?? 0);
+        $quantity = (int) ($row['quantity'] ?? $row['available_stock'] ?? $row['qty'] ?? 0);
+        $damageStock = (int) ($row['damage_stock'] ?? 0);
 
-        // Create stock record
-        $availableStock = $row['available_stock'] ?? 0;
-        $damageStock = $row['damage_stock'] ?? 0;
+        // Update or create Price
+        ProductPrice::updateOrCreate(
+            [
+                'product_id' => $product->id,
+                'pricing_mode' => 'single',
+            ],
+            [
+                'variant_id' => null,
+                'variant_value' => null,
+                'supplier_price' => $supplierPrice,
+                'selling_price' => $sellingPrice,
+                'retail_price' => $retailPrice,
+                'wholesale_price' => $wholesalePrice,
+                'distributor_price' => $distributorPrice,
+                'discount_price' => $discountPrice,
+            ]
+        );
 
-        ProductStock::create([
-            'product_id' => $product->id,
-            'variant_id' => null,
-            'variant_value' => null,
-            'available_stock' => $availableStock,
-            'damage_stock' => $damageStock,
-            'total_stock' => $availableStock + $damageStock,
-            'sold_count' => 0,
-            'restocked_quantity' => 0,
-        ]);
+        // Update or create Stock
+        ProductStock::updateOrCreate(
+            [
+                'product_id' => $product->id,
+            ],
+            [
+                'variant_id' => null,
+                'variant_value' => null,
+                'available_stock' => $quantity,
+                'damage_stock' => $damageStock,
+                'total_stock' => $quantity + $damageStock,
+                'restocked_quantity' => $quantity,
+            ]
+        );
+
+        // Create initial batch if quantity > 0 and no active batch exists
+        if ($quantity > 0) {
+            $existingBatch = ProductBatch::where('product_id', $product->id)
+                ->where('status', 'active')
+                ->first();
+
+            if (! $existingBatch) {
+                ProductBatch::create([
+                    'product_id' => $product->id,
+                    'batch_number' => ProductBatch::generateBatchNumber($product->id),
+                    'purchase_order_id' => null,
+                    'variant_id' => null,
+                    'variant_value' => null,
+                    'supplier_price' => $supplierPrice,
+                    'selling_price' => $sellingPrice,
+                    'wholesale_price' => $wholesalePrice,
+                    'retail_price' => $retailPrice,
+                    'distributor_price' => $distributorPrice,
+                    'quantity' => $quantity,
+                    'remaining_quantity' => $quantity,
+                    'received_date' => now(),
+                    'status' => 'active',
+                ]);
+            }
+        }
     }
 
     /**
@@ -194,55 +282,55 @@ class ProductsImportWithVariants implements ToCollection, WithHeadingRow, WithVa
     private function createVariantPricing($product, $variantId, $row)
     {
         $variant = ProductVariant::find($variantId);
-        if (!$variant || empty($variant->variant_values)) {
-            throw new \Exception("Variant not found or has no values");
+        if (! $variant || empty($variant->variant_values)) {
+            throw new \Exception('Variant not found or has no values');
         }
 
-        // Parse variant data from Excel
-        // Expected format: variant_value_1_price, variant_value_1_stock, etc.
-        // Or: variant_prices (JSON), variant_stocks (JSON)
-        
         $variantValues = $variant->variant_values;
-        
+
         foreach ($variantValues as $value) {
             $sanitizedKey = $this->sanitizeVariantKey($value);
-            
-            // Try to get price and stock for this variant value
-            // Option 1: Separate columns (e.g., size_small_price, size_small_stock)
-            $priceKey = strtolower($sanitizedKey) . '_price';
-            $stockKey = strtolower($sanitizedKey) . '_stock';
-            
-            $supplierPrice = $row[$priceKey . '_supplier'] ?? $row['supplier_price'] ?? 0;
-            $retailPrice = $row[$priceKey . '_retail'] ?? $row['retail_price'] ?? 0;
-            $wholesalePrice = $row[$priceKey . '_wholesale'] ?? $row['wholesale_price'] ?? 0;
-            $distributorPrice = $row[$priceKey . '_distributor'] ?? $row['distributor_price'] ?? 0;
-            $stock = $row[$stockKey] ?? 0;
 
-            // Create price record for this variant value
-            ProductPrice::create([
-                'product_id' => $product->id,
-                'variant_id' => $variantId,
-                'variant_value' => (string) $value,
-                'pricing_mode' => 'variant',
-                'supplier_price' => $supplierPrice,
-                'selling_price' => $retailPrice,
-                'retail_price' => $retailPrice,
-                'wholesale_price' => $wholesalePrice,
-                'distributor_price' => $distributorPrice,
-                'discount_price' => 0,
-            ]);
+            $priceKey = strtolower($sanitizedKey).'_price';
+            $stockKey = strtolower($sanitizedKey).'_stock';
 
-            // Create stock record for this variant value
-            ProductStock::create([
-                'product_id' => $product->id,
-                'variant_id' => $variantId,
-                'variant_value' => (string) $value,
-                'available_stock' => $stock,
-                'damage_stock' => 0,
-                'total_stock' => $stock,
-                'sold_count' => 0,
-                'restocked_quantity' => 0,
-            ]);
+            $supplierPrice = (float) ($row[$priceKey.'_supplier'] ?? $row['supplier_price'] ?? 0);
+            $retailPrice = (float) ($row[$priceKey.'_retail'] ?? $row['retail_price'] ?? $row['selling_price'] ?? 0);
+            $wholesalePrice = (float) ($row[$priceKey.'_wholesale'] ?? $row['wholesale_price'] ?? $retailPrice);
+            $distributorPrice = (float) ($row[$priceKey.'_distributor'] ?? $row['distributor_price'] ?? $retailPrice);
+            $stock = (int) ($row[$stockKey] ?? $row['quantity'] ?? 0);
+
+            ProductPrice::updateOrCreate(
+                [
+                    'product_id' => $product->id,
+                    'variant_id' => $variantId,
+                    'variant_value' => (string) $value,
+                ],
+                [
+                    'pricing_mode' => 'variant',
+                    'supplier_price' => $supplierPrice,
+                    'selling_price' => $retailPrice,
+                    'retail_price' => $retailPrice,
+                    'wholesale_price' => $wholesalePrice,
+                    'distributor_price' => $distributorPrice,
+                    'discount_price' => 0,
+                ]
+            );
+
+            ProductStock::updateOrCreate(
+                [
+                    'product_id' => $product->id,
+                    'variant_id' => $variantId,
+                    'variant_value' => (string) $value,
+                ],
+                [
+                    'available_stock' => $stock,
+                    'damage_stock' => 0,
+                    'total_stock' => $stock,
+                    'sold_count' => 0,
+                    'restocked_quantity' => $stock,
+                ]
+            );
         }
     }
 
@@ -256,8 +344,7 @@ class ProductsImportWithVariants implements ToCollection, WithHeadingRow, WithVa
         }
 
         $brand = BrandList::firstOrCreate(
-            ['brand_name' => $brandName],
-            ['status' => 'active']
+            ['brand_name' => trim($brandName)]
         );
 
         return $brand->id;
@@ -273,8 +360,7 @@ class ProductsImportWithVariants implements ToCollection, WithHeadingRow, WithVa
         }
 
         $category = CategoryList::firstOrCreate(
-            ['category_name' => $categoryName],
-            ['status' => 'active']
+            ['category_name' => trim($categoryName)]
         );
 
         return $category->id;
@@ -289,17 +375,16 @@ class ProductsImportWithVariants implements ToCollection, WithHeadingRow, WithVa
             return $this->defaultSupplierId;
         }
 
-        $supplier = ProductSupplier::where('name', $supplierName)->first();
-        
-        if (!$supplier) {
-            $supplier = ProductSupplier::create([
-                'name' => $supplierName,
+        $supplier = ProductSupplier::firstOrCreate(
+            ['name' => trim($supplierName)],
+            [
+                'businessname' => trim($supplierName),
                 'phone' => '0000000000',
-                'email' => strtolower(str_replace(' ', '', $supplierName)) . '@example.com',
+                'email' => strtolower(preg_replace('/[^A-Za-z0-9]/', '', $supplierName)).'@supplier.com',
                 'address' => 'Auto-created during import',
-                'status' => 'active'
-            ]);
-        }
+                'status' => 'active',
+            ]
+        );
 
         return $supplier->id;
     }
@@ -310,29 +395,28 @@ class ProductsImportWithVariants implements ToCollection, WithHeadingRow, WithVa
     private function resolveOrCreateVariant($variantName, $variantValues): int
     {
         if (empty($variantName)) {
-            throw new \Exception("Variant name is required for variant-based pricing");
+            throw new \Exception('Variant name is required for variant-based pricing');
         }
 
-        // Parse variant values (expect comma-separated string or JSON array)
         if (is_string($variantValues)) {
             $values = array_map('trim', explode(',', $variantValues));
-        } else if (is_array($variantValues)) {
+        } elseif (is_array($variantValues)) {
             $values = $variantValues;
         } else {
-            throw new \Exception("Invalid variant values format");
+            throw new \Exception('Invalid variant values format');
         }
 
-        // Try to find existing variant with same name and values
         $variant = ProductVariant::where('variant_name', $variantName)
             ->get()
-            ->first(function($v) use ($values) {
+            ->first(function ($v) use ($values) {
                 $existingValues = $v->variant_values;
                 sort($existingValues);
                 sort($values);
+
                 return $existingValues === $values;
             });
 
-        if (!$variant) {
+        if (! $variant) {
             $variant = ProductVariant::create([
                 'variant_name' => $variantName,
                 'variant_values' => $values,
@@ -343,64 +427,26 @@ class ProductsImportWithVariants implements ToCollection, WithHeadingRow, WithVa
         return $variant->id;
     }
 
-    /**
-     * Sanitize variant key for column naming
-     */
     private function sanitizeVariantKey($value): string
     {
         $str = (string) $value;
         $sanitized = preg_replace('/[^A-Za-z0-9]+/', '_', $str);
-        return 'v_' . trim($sanitized, '_');
+
+        return 'v_'.trim($sanitized, '_');
     }
 
-    /**
-     * Validation rules
-     */
-    public function rules(): array
-    {
-        return [
-            'code' => 'required|string|max:100',
-            'name' => 'required|string|max:255',
-            'supplier_price' => 'nullable|numeric|min:0',
-            'retail_price' => 'nullable|numeric|min:0',
-            'wholesale_price' => 'nullable|numeric|min:0',
-            'distributor_price' => 'nullable|numeric|min:0',
-            'available_stock' => 'nullable|integer|min:0',
-        ];
-    }
-
-    /**
-     * Get success count
-     */
     public function getSuccessCount(): int
     {
         return $this->successCount;
     }
 
-    /**
-     * Get skip count
-     */
     public function getSkipCount(): int
     {
         return $this->skipCount;
     }
 
-    /**
-     * Get errors
-     */
     public function getErrors(): array
     {
         return $this->errors;
-    }
-
-    /**
-     * Handle validation failures
-     */
-    public function onFailure(Failure ...$failures)
-    {
-        foreach ($failures as $failure) {
-            $this->skipCount++;
-            $this->errors[] = "Row {$failure->row()}: " . implode(', ', $failure->errors());
-        }
     }
 }

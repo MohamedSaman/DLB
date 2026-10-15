@@ -2,48 +2,89 @@
 
 namespace App\Livewire\Admin;
 
-use Livewire\Component;
-use Livewire\WithPagination;
-use Livewire\WithFileUploads;
+use App\Exports\ProductsImportTemplateExport;
+use App\Http\Controllers\ProductApiController;
+use App\Imports\ProductsImportWithVariants;
+use App\Livewire\Concerns\WithDynamicLayout;
+use App\Models\BrandList;
+use App\Models\CategoryList;
+use App\Models\ProductBatch;
 use App\Models\ProductDetail;
 use App\Models\ProductPrice;
 use App\Models\ProductStock;
-use App\Models\ProductVariant;
-use App\Models\BrandList;
-use App\Models\CategoryList;
 use App\Models\ProductSupplier;
-use App\Models\Sale;
-use App\Models\SaleItem;
-use App\Models\PurchaseOrder;
+use App\Models\ProductVariant;
 use App\Models\PurchaseOrderItem;
 use App\Models\Quotation;
 use App\Models\ReturnsProduct;
-use App\Models\StaffProduct;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
-use Illuminate\Support\Facades\Log;
-use Livewire\Attributes\Title;
-use Livewire\Attributes\Layout;
-use App\Imports\ProductsImportWithVariants;
-use App\Exports\ProductsImportTemplateExport;
-use Maatwebsite\Excel\Facades\Excel;
-use App\Http\Controllers\ProductApiController;
-use App\Models\ProductBatch;
-use Illuminate\Support\Facades\DB;
-use App\Livewire\Concerns\WithDynamicLayout;
+use App\Models\SaleItem;
+use App\Models\Setting;
+use App\Services\ProductCodeService;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+use Livewire\WithFileUploads;
+use Livewire\WithPagination;
+use Maatwebsite\Excel\Facades\Excel;
+use Maatwebsite\Excel\Validators\ValidationException;
 
-#[Title("Product List")]
+#[Title('Product List')]
 class Products extends Component
 {
     use WithDynamicLayout;
-    use WithPagination, WithFileUploads;
+    use WithFileUploads, WithPagination;
 
     public $search = '';
 
     // Create form fields
-    public $code, $name, $model, $brand, $category, $image, $description, $barcode, $status, $supplier;
-    public $supplier_price, $retail_price, $wholesale_price, $distributor_price, $discount_price, $available_stock, $damage_stock;
+    public $code;
+
+    public $name;
+
+    public $model;
+
+    public $brand;
+
+    public $category;
+
+    public $image;
+
+    public $description;
+
+    public $barcode;
+
+    public $status;
+
+    public $supplier;
+
+    public $color;
+
+    public $gw;
+
+    public $tgw;
+
+    public $meas;
+
+    public $ctn_no;
+
+    public $unit = 'PCS';
+
+    public $supplier_price;
+
+    public $retail_price;
+
+    public $wholesale_price;
+
+    public $distributor_price;
+
+    public $discount_price;
+
+    public $available_stock;
+
+    public $damage_stock;
 
     // Pricing mode: 'single' or 'variant'
     public $pricing_mode = 'single';
@@ -64,29 +105,111 @@ class Products extends Component
     public $importFile;
 
     // Edit form fields
-    public $editId, $editCode, $editName, $editModel, $editBrand, $editCategory, $editImage, $existingImage,
-        $editDescription, $editBarcode, $editStatus, $editSupplierPrice, $editRetailPrice, $editWholesalePrice,
-        $editDistributorPrice, $editDiscountPrice, $editDamageStock, $editAvailableStock;
+    public $editId;
+
+    public $editCode;
+
+    public $editName;
+
+    public $editModel;
+
+    public $editBrand;
+
+    public $editCategory;
+
+    public $editImage;
+
+    public $existingImage;
+
+    public $editDescription;
+
+    public $editBarcode;
+
+    public $editStatus;
+
+    public $editSupplierPrice;
+
+    public $editRetailPrice;
+
+    public $editWholesalePrice;
+
+    public $editDistributorPrice;
+
+    public $editDiscountPrice;
+
+    public $editDamageStock;
+
+    public $editAvailableStock;
+
+    public $editColor;
+
+    public $editGw;
+
+    public $editTgw;
+
+    public $editMeas;
+
+    public $editCtnNo;
+
+    public $editUnit;
 
     // Track original pricing mode when opening edit modal so we don't accidentally delete variant rows
     public $original_pricing_mode = 'single';
 
     // Stock Adjustment fields
-    public $adjustmentProductId, $adjustmentProductName, $adjustmentAvailableStock, $adjustmentDamageStock,
-        $damageQuantity, $availableQuantity;
-    public $adjustmentPricingMode, $adjustmentVariantValues = [], $adjustmentSelectedVariant = '';
+    public $adjustmentProductId;
+
+    public $adjustmentProductName;
+
+    public $adjustmentAvailableStock;
+
+    public $adjustmentDamageStock;
+
+    public $damageQuantity;
+
+    public $availableQuantity;
+
+    public $adjustmentPricingMode;
+
+    public $adjustmentVariantValues = [];
+
+    public $adjustmentSelectedVariant = '';
 
     // View Product
     public $viewProduct;
 
     // History fields
-    public $historyProductId, $historyProductName, $historyTab = 'sales';
-    public $salesHistory = [], $purchasesHistory = [], $returnsHistory = [], $quotationsHistory = [];
-    public $historyHasVariants = false, $historyVariantName = '';
-    public $historyVariantValues = [], $historyVariantFilter = '', $historyCustomerTypeFilter = '';
+    public $historyProductId;
+
+    public $historyProductName;
+
+    public $historyTab = 'sales';
+
+    public $salesHistory = [];
+
+    public $purchasesHistory = [];
+
+    public $returnsHistory = [];
+
+    public $quotationsHistory = [];
+
+    public $historyHasVariants = false;
+
+    public $historyVariantName = '';
+
+    public $historyVariantValues = [];
+
+    public $historyVariantFilter = '';
+
+    public $historyCustomerTypeFilter = '';
 
     // Default IDs for brand, category, and supplier
-    public $defaultBrandId, $defaultCategoryId, $defaultSupplierId;
+    public $defaultBrandId;
+
+    public $defaultCategoryId;
+
+    public $defaultSupplierId;
+
     public $perPage = 10;
 
     public function mount()
@@ -136,18 +259,23 @@ class Products extends Component
         $this->generateAutoProductCode();
     }
 
+    public function updatedName($value)
+    {
+        $this->generateAutoProductCode();
+    }
+
     public function generateAutoProductCode()
     {
-        $companyCode = \App\Models\Setting::getVal('company_code', 'DLB');
-        $this->code = \App\Services\ProductCodeService::generateCode($this->supplier, $this->category, $companyCode);
+        $companyCode = Setting::getVal('company_code', 'DLB');
+        $this->code = ProductCodeService::generateCode($this->supplier, $this->name ?: $this->category, $companyCode);
     }
 
     public function updatedSupplierPrice($value)
     {
         if (is_numeric($value) && $value > 0) {
             $cost = (float) $value;
-            $markupPct = (float) \App\Models\Setting::getVal('default_selling_markup_pct', 80);
-            $discountPct = (float) \App\Models\Setting::getVal('default_discount_pct', 50);
+            $markupPct = (float) Setting::getVal('default_selling_markup_pct', 80);
+            $discountPct = (float) Setting::getVal('default_discount_pct', 50);
 
             $this->retail_price = round($cost * (1 + $markupPct / 100), 2);
             $this->wholesale_price = round($cost * (1 + $markupPct / 100), 2);
@@ -163,8 +291,8 @@ class Products extends Component
     {
         if (is_numeric($value) && $value > 0) {
             $cost = (float) $value;
-            $markupPct = (float) \App\Models\Setting::getVal('default_selling_markup_pct', 80);
-            $discountPct = (float) \App\Models\Setting::getVal('default_discount_pct', 50);
+            $markupPct = (float) Setting::getVal('default_selling_markup_pct', 80);
+            $discountPct = (float) Setting::getVal('default_discount_pct', 50);
 
             $this->editRetailPrice = round($cost * (1 + $markupPct / 100), 2);
             $this->editWholesalePrice = round($cost * (1 + $markupPct / 100), 2);
@@ -184,6 +312,7 @@ class Products extends Component
         if (empty($value)) {
             $this->variant_prices = [];
             $this->variant_key_map = [];
+
             return;
         }
 
@@ -238,33 +367,33 @@ class Products extends Component
     {
         // Get or create default brand
         $defaultBrand = BrandList::where('brand_name', 'Default Brand')->first();
-        if (!$defaultBrand) {
+        if (! $defaultBrand) {
             $defaultBrand = BrandList::create([
                 'brand_name' => 'Default Brand',
-                'status' => 'active'
+                'status' => 'active',
             ]);
         }
         $this->defaultBrandId = $defaultBrand->id;
 
         // Get or create default category
         $defaultCategory = CategoryList::where('category_name', 'Default Category')->first();
-        if (!$defaultCategory) {
+        if (! $defaultCategory) {
             $defaultCategory = CategoryList::create([
                 'category_name' => 'Default Category',
-                'status' => 'active'
+                'status' => 'active',
             ]);
         }
         $this->defaultCategoryId = $defaultCategory->id;
 
         // Get or create default supplier
         $defaultSupplier = ProductSupplier::where('name', 'Default Supplier')->first();
-        if (!$defaultSupplier) {
+        if (! $defaultSupplier) {
             $defaultSupplier = ProductSupplier::create([
                 'name' => 'Default Supplier',
                 'phone' => '0000000000',
                 'email' => 'default@supplier.com',
                 'address' => 'Default Address',
-                'status' => 'active'
+                'status' => 'active',
             ]);
         }
         $this->defaultSupplierId = $defaultSupplier->id;
@@ -305,9 +434,6 @@ class Products extends Component
     /**
      * Sort variant values for consistent display order.
      * Numeric-like values are sorted numerically (4, 4.5, 6), otherwise natural case-insensitive order.
-     *
-     * @param array $values
-     * @return array
      */
     private function sortVariantValues(array $values): array
     {
@@ -321,12 +447,11 @@ class Products extends Component
      * Convert a variant display value to a sanitized key safe for property access and Livewire binding.
      * Examples: '4.5' => 'v_4_5', 'Small/Medium' => 'v_Small_Medium'
      *
-     * @param mixed $value
-     * @return string
+     * @param  mixed  $value
      */
     private function sanitizeVariantKey($value): string
     {
-        $str = (string)$value;
+        $str = (string) $value;
         // replace non-alphanumeric with underscore
         // Use a stable hash to ensure uniqueness even when the display value
         // contains non-alphanumeric characters (e.g. quotes, +, -) which
@@ -335,7 +460,8 @@ class Products extends Component
         // easier debugging but rely on the hash for uniqueness.
         $sanitized = preg_replace('/[^A-Za-z0-9]+/', '_', $str);
         $hash = substr(md5($str), 0, 8);
-        return 'v_' . $hash . '_' . trim($sanitized, '_');
+
+        return 'v_'.$hash.'_'.trim($sanitized, '_');
     }
 
     public function render()
@@ -362,6 +488,12 @@ class Products extends Component
                     'product_details.image',
                     'product_details.description',
                     'product_details.barcode',
+                    'product_details.color',
+                    'product_details.gw',
+                    'product_details.tgw',
+                    'product_details.meas',
+                    'product_details.ctn_no',
+                    'product_details.unit',
                     'product_details.status',
                     DB::raw('COALESCE(product_prices.supplier_price, 0) as supplier_price'),
                     DB::raw('COALESCE(product_prices.wholesale_price, 0) as wholesale_price'),
@@ -375,19 +507,26 @@ class Products extends Component
                     'category_lists.category_name as category'
                 )
                 ->where(function ($query) {
-                    $query->where('product_details.name', 'like', '%' . $this->search . '%')
-                        ->orWhere('product_details.code', 'like', '%' . $this->search . '%')
-                        ->orWhere('product_details.model', 'like', '%' . $this->search . '%')
-                        ->orWhere('brand_lists.brand_name', 'like', '%' . $this->search . '%')
-                        ->orWhere('category_lists.category_name', 'like', '%' . $this->search . '%')
-                        ->orWhere('product_details.status', 'like', '%' . $this->search . '%')
-                        ->orWhere('product_details.barcode', 'like', '%' . $this->search . '%');
+                    $query->where('product_details.name', 'like', '%'.$this->search.'%')
+                        ->orWhere('product_details.code', 'like', '%'.$this->search.'%')
+                        ->orWhere('product_details.model', 'like', '%'.$this->search.'%')
+                        ->orWhere('product_details.color', 'like', '%'.$this->search.'%')
+                        ->orWhere('brand_lists.brand_name', 'like', '%'.$this->search.'%')
+                        ->orWhere('category_lists.category_name', 'like', '%'.$this->search.'%')
+                        ->orWhere('product_details.status', 'like', '%'.$this->search.'%')
+                        ->orWhere('product_details.barcode', 'like', '%'.$this->search.'%');
                 })
                 ->groupBy(
                     'product_details.id',
                     'product_details.code',
                     'product_details.name',
                     'product_details.model',
+                    'product_details.color',
+                    'product_details.gw',
+                    'product_details.tgw',
+                    'product_details.meas',
+                    'product_details.ctn_no',
+                    'product_details.unit',
                     'product_details.image',
                     'product_details.description',
                     'product_details.barcode',
@@ -421,6 +560,12 @@ class Products extends Component
                     'product_details.image',
                     'product_details.description',
                     'product_details.barcode',
+                    'product_details.color',
+                    'product_details.gw',
+                    'product_details.tgw',
+                    'product_details.meas',
+                    'product_details.ctn_no',
+                    'product_details.unit',
                     'product_details.status',
                     DB::raw('COALESCE(product_prices.supplier_price, 0) as supplier_price'),
                     DB::raw('COALESCE(product_prices.wholesale_price, 0) as wholesale_price'),
@@ -434,19 +579,26 @@ class Products extends Component
                     'category_lists.category_name as category'
                 )
                 ->where(function ($query) {
-                    $query->where('product_details.name', 'like', '%' . $this->search . '%')
-                        ->orWhere('product_details.code', 'like', '%' . $this->search . '%')
-                        ->orWhere('product_details.model', 'like', '%' . $this->search . '%')
-                        ->orWhere('brand_lists.brand_name', 'like', '%' . $this->search . '%')
-                        ->orWhere('category_lists.category_name', 'like', '%' . $this->search . '%')
-                        ->orWhere('product_details.status', 'like', '%' . $this->search . '%')
-                        ->orWhere('product_details.barcode', 'like', '%' . $this->search . '%');
+                    $query->where('product_details.name', 'like', '%'.$this->search.'%')
+                        ->orWhere('product_details.code', 'like', '%'.$this->search.'%')
+                        ->orWhere('product_details.model', 'like', '%'.$this->search.'%')
+                        ->orWhere('product_details.color', 'like', '%'.$this->search.'%')
+                        ->orWhere('brand_lists.brand_name', 'like', '%'.$this->search.'%')
+                        ->orWhere('category_lists.category_name', 'like', '%'.$this->search.'%')
+                        ->orWhere('product_details.status', 'like', '%'.$this->search.'%')
+                        ->orWhere('product_details.barcode', 'like', '%'.$this->search.'%');
                 })
                 ->groupBy(
                     'product_details.id',
                     'product_details.code',
                     'product_details.name',
                     'product_details.model',
+                    'product_details.color',
+                    'product_details.gw',
+                    'product_details.tgw',
+                    'product_details.meas',
+                    'product_details.ctn_no',
+                    'product_details.unit',
                     'product_details.image',
                     'product_details.description',
                     'product_details.barcode',
@@ -514,9 +666,9 @@ class Products extends Component
             ]);
 
             // Add validation for each variant value's prices
-            if (!empty($this->variant_id)) {
+            if (! empty($this->variant_id)) {
                 $variant = ProductVariant::find($this->variant_id);
-                if ($variant && !empty($variant->variant_values)) {
+                if ($variant && ! empty($variant->variant_values)) {
                     $sortedValues = $this->sortVariantValues($variant->variant_values);
                     foreach ($sortedValues as $value) {
                         $k = $this->sanitizeVariantKey($value);
@@ -629,17 +781,23 @@ class Products extends Component
             DB::beginTransaction();
 
             // Generate product code if not provided
-            $companyCode = \App\Models\Setting::getVal('company_code', 'DLB');
-            $productCode = $this->code ?: \App\Services\ProductCodeService::generateCode($this->supplier, $this->category, $companyCode);
+            $companyCode = Setting::getVal('company_code', 'DLB');
+            $productCode = $this->code ?: ProductCodeService::generateCode($this->supplier, $this->name ?: $this->category, $companyCode);
 
             // Step 1: Create ProductDetail
             $product = ProductDetail::create([
                 'code' => $productCode,
                 'name' => $this->name,
                 'model' => $this->model,
+                'color' => $this->color,
                 'image' => $this->image,
                 'description' => $this->description,
                 'barcode' => $this->barcode,
+                'gw' => $this->gw,
+                'tgw' => $this->tgw,
+                'meas' => $this->meas,
+                'ctn_no' => $this->ctn_no,
+                'unit' => $this->unit ?: 'PCS',
                 'status' => 'active',
                 'brand_id' => $this->brand,
                 'category_id' => $this->category,
@@ -695,12 +853,12 @@ class Products extends Component
                         $priceData = $this->variant_prices[$sanitized] ?? [];
 
                         // Normalize variant value for consistent DB matching
-                        $variantValue = trim((string)$value);
+                        $variantValue = trim((string) $value);
 
                         Log::info("Processing variant value: {$variantValue}", [
                             'sanitized_key' => $sanitized,
                             'price_data' => $priceData,
-                            'has_data' => !empty($priceData),
+                            'has_data' => ! empty($priceData),
                         ]);
 
                         // Create price for this variant value
@@ -746,8 +904,8 @@ class Products extends Component
             $this->dispatch('refreshPage');
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Product creation failed: ' . $e->getMessage());
-            $this->js("Swal.fire('Error!', 'Failed to create product: " . addslashes($e->getMessage()) . "', 'error')");
+            Log::error('Product creation failed: '.$e->getMessage());
+            $this->js("Swal.fire('Error!', 'Failed to create product: ".addslashes($e->getMessage())."', 'error')");
         }
     }
 
@@ -765,7 +923,7 @@ class Products extends Component
 
         try {
             // Use the new import class with foreign key resolution
-            $import = new ProductsImportWithVariants();
+            $import = new ProductsImportWithVariants;
 
             // Import the file
             Excel::import($import, $this->importFile->getRealPath());
@@ -776,7 +934,7 @@ class Products extends Component
             $errors = $import->getErrors();
 
             // Build success message
-            $message = "Import completed! ";
+            $message = 'Import completed! ';
             $message .= "✅ {$successCount} product(s) imported successfully. ";
 
             if ($skipCount > 0) {
@@ -784,11 +942,11 @@ class Products extends Component
             }
 
             // Log errors for review
-            if (!empty($errors)) {
-                Log::warning("Import completed with errors", [
+            if (! empty($errors)) {
+                Log::warning('Import completed with errors', [
                     'success_count' => $successCount,
                     'skip_count' => $skipCount,
-                    'errors' => $errors
+                    'errors' => $errors,
                 ]);
             }
 
@@ -803,12 +961,12 @@ class Products extends Component
             $this->js("Swal.fire('Import Complete!', '{$message}', 'success')");
 
             $this->dispatch('refreshPage');
-        } catch (\Maatwebsite\Excel\Validators\ValidationException $e) {
+        } catch (ValidationException $e) {
             $failures = $e->failures();
-            $errorMessage = "Import failed due to validation errors: <br>";
+            $errorMessage = 'Import failed due to validation errors: <br>';
 
             foreach ($failures as $failure) {
-                $errorMessage .= "Row {$failure->row()}: " . implode(', ', $failure->errors()) . "<br>";
+                $errorMessage .= "Row {$failure->row()}: ".implode(', ', $failure->errors()).'<br>';
             }
 
             $this->js("Swal.fire({
@@ -818,19 +976,19 @@ class Products extends Component
                 confirmButtonText: 'OK'
             })");
         } catch (\Exception $e) {
-            Log::error("Import failed with exception", [
+            Log::error('Import failed with exception', [
                 'message' => $e->getMessage(),
-                'trace' => $e->getTraceAsString()
+                'trace' => $e->getTraceAsString(),
             ]);
 
-            $this->js("Swal.fire('Error!', 'Failed to import products: " . addslashes($e->getMessage()) . "', 'error')");
+            $this->js("Swal.fire('Error!', 'Failed to import products: ".addslashes($e->getMessage())."', 'error')");
         }
     }
 
     // 🔹 Download Excel Template
     public function downloadTemplate()
     {
-        return Excel::download(new ProductsImportTemplateExport(), 'products_import_template.xlsx');
+        return Excel::download(new ProductsImportTemplateExport, 'products_import_template.xlsx');
     }
 
     // 🔹 Reset form fields
@@ -840,6 +998,12 @@ class Products extends Component
             'code',
             'name',
             'model',
+            'color',
+            'gw',
+            'tgw',
+            'meas',
+            'ctn_no',
+            'unit',
             'brand',
             'category',
             'image',
@@ -856,7 +1020,7 @@ class Products extends Component
             'damage_stock',
             'pricing_mode',
             'variant_id',
-            'variant_prices'
+            'variant_prices',
         ]);
 
         // Reset pricing mode to single
@@ -881,13 +1045,19 @@ class Products extends Component
             },
             'stocks' => function ($q) {
                 $q->orderBy('variant_value');
-            }
+            },
         ])->findOrFail($id);
 
         $this->editId = $product->id;
         $this->editCode = $product->code;
         $this->editName = $product->name;
         $this->editModel = $product->model;
+        $this->editColor = $product->color;
+        $this->editGw = $product->gw;
+        $this->editTgw = $product->tgw;
+        $this->editMeas = $product->meas;
+        $this->editCtnNo = $product->ctn_no;
+        $this->editUnit = $product->unit;
         $this->editBrand = $product->brand_id;
         $this->editCategory = $product->category_id;
         $this->existingImage = $product->image;
@@ -963,13 +1133,13 @@ class Products extends Component
     {
         return [
             'editName' => 'required|string|max:255',
-            'editCode' => 'required|string|max:100|unique:product_details,code,' . $this->editId,
+            'editCode' => 'required|string|max:100|unique:product_details,code,'.$this->editId,
             'editModel' => 'nullable|string|max:255',
             'editBrand' => 'required|exists:brand_lists,id',
             'editCategory' => 'required|exists:category_lists,id',
             'editImage' => 'nullable|string|max:100000',
             'editDescription' => 'nullable|string|max:1000',
-            'editBarcode' => 'nullable|string|max:255|unique:product_details,barcode,' . $this->editId,
+            'editBarcode' => 'nullable|string|max:255|unique:product_details,barcode,'.$this->editId,
             'editStatus' => 'required|in:active,inactive',
             'editSupplierPrice' => 'required|numeric|min:0',
             'editRetailPrice' => 'required|numeric|min:0',
@@ -990,18 +1160,18 @@ class Products extends Component
         }
 
         // Treat the form as variant-based if the UI has variant inputs present
-        $hasVariantInput = !empty($this->variant_id) && !empty($this->variant_prices);
+        $hasVariantInput = ! empty($this->variant_id) && ! empty($this->variant_prices);
         $isVariantMode = $this->pricing_mode === 'variant' || $hasVariantInput;
 
         $rules = [
             'editName' => 'required|string|max:255',
-            'editCode' => 'required|string|max:100|unique:product_details,code,' . $this->editId,
+            'editCode' => 'required|string|max:100|unique:product_details,code,'.$this->editId,
             'editModel' => 'nullable|string|max:255',
             'editBrand' => 'required|exists:brand_lists,id',
             'editCategory' => 'required|exists:category_lists,id',
             'editImage' => 'nullable|string|max:100000',
             'editDescription' => 'nullable|string|max:1000',
-            'editBarcode' => 'nullable|string|max:255|unique:product_details,barcode,' . $this->editId,
+            'editBarcode' => 'nullable|string|max:255|unique:product_details,barcode,'.$this->editId,
             'editStatus' => 'required|in:active,inactive',
         ];
 
@@ -1043,6 +1213,12 @@ class Products extends Component
                 'code' => $this->editCode,
                 'name' => $this->editName,
                 'model' => $this->editModel,
+                'color' => $this->editColor,
+                'gw' => $this->editGw,
+                'tgw' => $this->editTgw,
+                'meas' => $this->editMeas,
+                'ctn_no' => $this->editCtnNo,
+                'unit' => $this->editUnit,
                 'brand_id' => $this->editBrand,
                 'category_id' => $this->editCategory,
                 'image' => $this->editImage ?: $this->existingImage,
@@ -1093,8 +1269,8 @@ class Products extends Component
                     ]
                 );
 
-                $availStock = isset($this->editAvailableStock) && $this->editAvailableStock !== '' ? (int)$this->editAvailableStock : 0;
-                $dmgStock = isset($this->editDamageStock) && $this->editDamageStock !== '' ? (int)$this->editDamageStock : 0;
+                $availStock = isset($this->editAvailableStock) && $this->editAvailableStock !== '' ? (int) $this->editAvailableStock : 0;
+                $dmgStock = isset($this->editDamageStock) && $this->editDamageStock !== '' ? (int) $this->editDamageStock : 0;
 
                 // Update or create single stock
                 ProductStock::updateOrCreate(
@@ -1215,8 +1391,8 @@ class Products extends Component
                         ]
                     );
 
-                    $stockQty = isset($vals['stock']) && $vals['stock'] !== '' ? (int)$vals['stock'] : 0;
-                    $damageQty = isset($vals['damage_stock']) && $vals['damage_stock'] !== '' ? (int)$vals['damage_stock'] : 0;
+                    $stockQty = isset($vals['stock']) && $vals['stock'] !== '' ? (int) $vals['stock'] : 0;
+                    $damageQty = isset($vals['damage_stock']) && $vals['damage_stock'] !== '' ? (int) $vals['damage_stock'] : 0;
 
                     // Update or create variant stock
                     ProductStock::updateOrCreate(
@@ -1292,7 +1468,7 @@ class Products extends Component
                 }
 
                 // Clean up obsolete variant prices/stocks (removed from UI)
-                if (!empty($processedValues)) {
+                if (! empty($processedValues)) {
                     $deletedPrices = ProductPrice::where('product_id', $product->id)
                         ->where('pricing_mode', 'variant')
                         ->where('variant_id', $this->variant_id)
@@ -1338,10 +1514,9 @@ class Products extends Component
                 'variant_prices' => $this->variant_prices,
             ]);
 
-            $this->js("Swal.fire('Error!', 'Failed to update product: " . addslashes($e->getMessage()) . "', 'error')");
+            $this->js("Swal.fire('Error!', 'Failed to update product: ".addslashes($e->getMessage())."', 'error')");
         }
     }
-
 
     // 🔹 Confirm Delete Product
     public function confirmDeleteProduct($id)
@@ -1370,6 +1545,7 @@ class Products extends Component
             $isUsedInSales = SaleItem::where('product_id', $id)->exists();
             if ($isUsedInSales) {
                 $this->js("Swal.fire('Cannot Delete!', 'This product is already used in sales, so it cannot be deleted.', 'error')");
+
                 return;
             }
 
@@ -1413,7 +1589,7 @@ class Products extends Component
                     $q->orderBy('variant_value');
                 },
                 'brand',
-                'category'
+                'category',
             ])->find($id);
 
             if ($product) {
@@ -1446,7 +1622,7 @@ class Products extends Component
                     $q->orderBy('variant_value');
                 },
                 'brand',
-                'category'
+                'category',
             ])->find($id);
 
             if ($product) {
@@ -1478,7 +1654,7 @@ class Products extends Component
 
         $this->adjustmentProductId = $product->id;
         $this->adjustmentProductName = $product->name;
-        
+
         $priceMode = ProductPrice::where('product_id', $product->id)->first()->pricing_mode ?? 'single';
         $this->adjustmentPricingMode = $priceMode;
 
@@ -1487,7 +1663,7 @@ class Products extends Component
                 ->whereNotNull('variant_value')
                 ->get()
                 ->toArray();
-            
+
             $this->adjustmentSelectedVariant = '';
             $this->adjustmentAvailableStock = 0;
             $this->adjustmentDamageStock = 0;
@@ -1511,7 +1687,7 @@ class Products extends Component
             $stock = ProductStock::where('product_id', $this->adjustmentProductId)
                 ->where('variant_value', $this->adjustmentSelectedVariant)
                 ->first();
-                
+
             $this->adjustmentAvailableStock = $stock->available_stock ?? 0;
             $this->adjustmentDamageStock = $stock->damage_stock ?? 0;
         }
@@ -1524,7 +1700,6 @@ class Products extends Component
             'adjustmentQuantity' => 'required|integer|min:1',
         ];
     }
-
 
     // 🔹 Add Damage Stock (Deduct from Available Stock and Batches using FIFO)
     public function addDamageStock()
@@ -1545,13 +1720,14 @@ class Products extends Component
                 showConfirmButton: false,
                 timer: 3000
             })");
+
             return;
         }
 
         DB::beginTransaction();
         try {
             $product = ProductDetail::with(['price'])->findOrFail($this->adjustmentProductId);
-            
+
             if ($this->adjustmentPricingMode === 'variant') {
                 $stock = ProductStock::where('product_id', $product->id)
                     ->where('variant_value', $this->adjustmentSelectedVariant)
@@ -1562,7 +1738,7 @@ class Products extends Component
                     ->first();
             }
 
-            if (!$stock) {
+            if (! $stock) {
                 $stockData = [
                     'product_id' => $product->id,
                     'available_stock' => 0,
@@ -1577,7 +1753,7 @@ class Products extends Component
                 $stock = ProductStock::create($stockData);
             }
 
-            $damageQty = (int)$this->damageQuantity;
+            $damageQty = (int) $this->damageQuantity;
             $currentAvailable = $stock->available_stock;
             $currentDamage = $stock->damage_stock;
 
@@ -1589,7 +1765,7 @@ class Products extends Component
                 ->where('remaining_quantity', '>', 0)
                 ->orderBy('received_date', 'asc')
                 ->orderBy('id', 'asc');
-                
+
             if ($this->adjustmentPricingMode === 'variant') {
                 $batchesQuery->where('variant_value', $this->adjustmentSelectedVariant);
             }
@@ -1616,8 +1792,8 @@ class Products extends Component
                     }
                     $productPrice = $productPriceQuery->first();
 
-                    $batchNumber = 'ADJ-DEF-' . $product->id . '-' . date('YmdHis');
-                    
+                    $batchNumber = 'ADJ-DEF-'.$product->id.'-'.date('YmdHis');
+
                     $newBatchData = [
                         'product_id' => $product->id,
                         'batch_number' => $batchNumber,
@@ -1631,12 +1807,12 @@ class Products extends Component
                         'status' => 'active',
                         'received_date' => now(),
                     ];
-                    
+
                     if ($this->adjustmentPricingMode === 'variant') {
                         $newBatchData['variant_id'] = $stock->variant_id;
                         $newBatchData['variant_value'] = $this->adjustmentSelectedVariant;
                     }
-                    
+
                     $defaultBatch = ProductBatch::create($newBatchData);
                     $batches = collect([$defaultBatch]);
                 }
@@ -1644,10 +1820,12 @@ class Products extends Component
 
             $totalBatches = $batches->count();
             foreach ($batches as $index => $batch) {
-                if ($remainingDamage <= 0) break;
+                if ($remainingDamage <= 0) {
+                    break;
+                }
 
                 $isLastBatch = ($index === $totalBatches - 1);
-                
+
                 // If this is the last available batch, it absorbs the remainder (even if it goes negative)
                 if ($isLastBatch) {
                     $deductQty = $remainingDamage;
@@ -1658,7 +1836,7 @@ class Products extends Component
                 if ($deductQty > 0) {
                     $batch->remaining_quantity -= $deductQty;
 
-                    if ($batch->remaining_quantity == 0 && !$isLastBatch) {
+                    if ($batch->remaining_quantity == 0 && ! $isLastBatch) {
                         $batch->status = 'depleted';
                     }
 
@@ -1684,7 +1862,7 @@ class Products extends Component
                 ->where('remaining_quantity', '>', 0)
                 ->orderBy('received_date', 'asc')
                 ->orderBy('id', 'asc');
-                
+
             if ($this->adjustmentPricingMode === 'variant') {
                 $oldestActiveBatchQuery->where('variant_value', $this->adjustmentSelectedVariant);
             }
@@ -1698,7 +1876,7 @@ class Products extends Component
                 } else {
                     $price = $product->price;
                 }
-                
+
                 if ($price) {
                     $price->supplier_price = $oldestActiveBatch->supplier_price;
                     $price->selling_price = $oldestActiveBatch->selling_price;
@@ -1722,8 +1900,8 @@ class Products extends Component
             $this->dispatch('refreshPage');
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error("Add damage stock failed: " . $e->getMessage());
-            $this->js("Swal.fire('Error!', 'Failed to add damage stock: " . addslashes($e->getMessage()) . "', 'error')");
+            Log::error('Add damage stock failed: '.$e->getMessage());
+            $this->js("Swal.fire('Error!', 'Failed to add damage stock: ".addslashes($e->getMessage())."', 'error')");
         }
     }
 
@@ -1746,13 +1924,14 @@ class Products extends Component
                 showConfirmButton: false,
                 timer: 3000
             })");
+
             return;
         }
 
         DB::beginTransaction();
         try {
             $product = ProductDetail::findOrFail($this->adjustmentProductId);
-            
+
             if ($this->adjustmentPricingMode === 'variant') {
                 $stock = ProductStock::where('product_id', $product->id)
                     ->where('variant_value', $this->adjustmentSelectedVariant)
@@ -1763,7 +1942,7 @@ class Products extends Component
                     ->first();
             }
 
-            if (!$stock) {
+            if (! $stock) {
                 $stockData = [
                     'product_id' => $product->id,
                     'available_stock' => 0,
@@ -1778,7 +1957,7 @@ class Products extends Component
                 $stock = ProductStock::create($stockData);
             }
 
-            $addQty = (int)$this->availableQuantity;
+            $addQty = (int) $this->availableQuantity;
             $currentAvailable = $stock->available_stock;
 
             // 🔹 Add to oldest active batch OR create new batch
@@ -1786,7 +1965,7 @@ class Products extends Component
                 ->where('status', 'active')
                 ->orderBy('received_date', 'asc')
                 ->orderBy('id', 'asc');
-                
+
             if ($this->adjustmentPricingMode === 'variant') {
                 $oldestBatchQuery->where('variant_value', $this->adjustmentSelectedVariant);
             }
@@ -1813,7 +1992,7 @@ class Products extends Component
                     ->where('supplier_price', $productPrice->supplier_price ?? 0)
                     ->where('wholesale_price', $productPrice->wholesale_price ?? 0)
                     ->where('retail_price', $productPrice->retail_price ?? 0);
-                    
+
                 if ($this->adjustmentPricingMode === 'variant') {
                     $matchingBatchQuery->where('variant_value', $this->adjustmentSelectedVariant);
                 }
@@ -1826,8 +2005,8 @@ class Products extends Component
                     Log::info("Available stock increased: Added {$addQty} to matching batch {$matchingBatch->batch_number}");
                 } else {
                     // Create completely new batch
-                    $batchNumber = 'ADJ-' . $product->id . '-' . date('YmdHis');
-                    
+                    $batchNumber = 'ADJ-'.$product->id.'-'.date('YmdHis');
+
                     $newBatchData = [
                         'product_id' => $product->id,
                         'batch_number' => $batchNumber,
@@ -1841,12 +2020,12 @@ class Products extends Component
                         'status' => 'active',
                         'received_date' => now(),
                     ];
-                    
+
                     if ($this->adjustmentPricingMode === 'variant') {
                         $newBatchData['variant_id'] = $stock->variant_id;
                         $newBatchData['variant_value'] = $this->adjustmentSelectedVariant;
                     }
-                    
+
                     ProductBatch::create($newBatchData);
 
                     Log::info("Available stock increased: Created new adjustment batch {$batchNumber} with {$addQty} units");
@@ -1872,8 +2051,8 @@ class Products extends Component
             $this->dispatch('refreshPage');
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error("Adjust available stock failed: " . $e->getMessage());
-            $this->js("Swal.fire('Error!', 'Failed to adjust available stock: " . addslashes($e->getMessage()) . "', 'error')");
+            Log::error('Adjust available stock failed: '.$e->getMessage());
+            $this->js("Swal.fire('Error!', 'Failed to adjust available stock: ".addslashes($e->getMessage())."', 'error')");
         }
     }
 
@@ -1906,7 +2085,7 @@ class Products extends Component
                 ->merge(array_column($this->purchasesHistory, 'variant_value'))
                 ->merge(array_column($this->returnsHistory, 'variant_value'))
                 ->merge(array_column($this->quotationsHistory, 'variant_value'))
-                ->filter(fn($v) => $v !== null && $v !== '')
+                ->filter(fn ($v) => $v !== null && $v !== '')
                 ->unique()
                 ->sort()
                 ->values()
@@ -1938,13 +2117,13 @@ class Products extends Component
                 'sales' => count($this->salesHistory),
                 'purchases' => count($this->purchasesHistory),
                 'returns' => count($this->returnsHistory),
-                'quotations' => count($this->quotationsHistory)
+                'quotations' => count($this->quotationsHistory),
             ]);
 
             // Dispatch event to show modal - this ensures Livewire has finished updating
             $this->dispatch('show-product-history-modal');
         } catch (\Exception $e) {
-            $this->js("Swal.fire('Error!', 'Failed to load product history: " . addslashes($e->getMessage()) . "', 'error')");
+            $this->js("Swal.fire('Error!', 'Failed to load product history: ".addslashes($e->getMessage())."', 'error')");
         }
     }
 
@@ -1955,7 +2134,7 @@ class Products extends Component
     {
         // Validate tab name
         $validTabs = ['sales', 'purchases', 'returns', 'quotations'];
-        if (!in_array($tab, $validTabs)) {
+        if (! in_array($tab, $validTabs)) {
             $tab = 'sales';
         }
 
@@ -1968,7 +2147,7 @@ class Products extends Component
             'sales_count' => count($this->salesHistory),
             'purchases_count' => count($this->purchasesHistory),
             'returns_count' => count($this->returnsHistory),
-            'quotations_count' => count($this->quotationsHistory)
+            'quotations_count' => count($this->quotationsHistory),
         ]);
 
         // Dispatch event for debugging
@@ -2001,7 +2180,7 @@ class Products extends Component
                 $customerType = 'retail';
                 if ($sale->sale && $sale->sale->customer && $sale->sale->customer->type) {
                     $customerType = strtolower($sale->sale->customer->type);
-                } elseif (!empty($sale->customer_type) && $sale->customer_type !== 'walk-in') {
+                } elseif (! empty($sale->customer_type) && $sale->customer_type !== 'walk-in') {
                     $customerType = strtolower($sale->customer_type);
                 }
 
@@ -2097,7 +2276,7 @@ class Products extends Component
                 $customerType = 'retail';
                 if ($return->sale && $return->sale->customer && $return->sale->customer->type) {
                     $customerType = strtolower($return->sale->customer->type);
-                } elseif (!empty($return->customer_type) && $return->customer_type !== 'walk-in') {
+                } elseif (! empty($return->customer_type) && $return->customer_type !== 'walk-in') {
                     $customerType = strtolower($return->customer_type);
                 }
 
@@ -2136,13 +2315,13 @@ class Products extends Component
             foreach ($quotations as $quotation) {
                 $items = is_array($quotation->items) ? $quotation->items : json_decode($quotation->items, true);
 
-                if (!empty($items)) {
+                if (! empty($items)) {
                     foreach ($items as $item) {
                         if (isset($item['product_id']) && $item['product_id'] == $this->historyProductId) {
                             $customerType = 'retail';
                             if ($quotation->customer && $quotation->customer->type) {
                                 $customerType = strtolower($quotation->customer->type);
-                            } elseif (!empty($quotation->customer_type)) {
+                            } elseif (! empty($quotation->customer_type)) {
                                 $customerType = strtolower($quotation->customer_type);
                             }
 
@@ -2187,7 +2366,7 @@ class Products extends Component
                 $costVal = $value ?? ($this->variant_prices[$key]['supplier_price'] ?? null);
                 if (is_numeric($costVal) && $costVal > 0) {
                     $cost = (float) $costVal;
-                    $markupPct = (float) \App\Models\Setting::getVal('default_selling_markup_pct', 80);
+                    $markupPct = (float) Setting::getVal('default_selling_markup_pct', 80);
                     $this->variant_prices[$key]['retail_price'] = round($cost * (1 + $markupPct / 100), 2);
                     $this->variant_prices[$key]['wholesale_price'] = round($cost * (1 + $markupPct / 100), 2);
                     $this->variant_prices[$key]['distributor_price'] = round($cost * (1 + $markupPct / 100), 2);
@@ -2219,7 +2398,7 @@ class Products extends Component
             'editSupplierPrice',
             'editSellingPrice',
             'damageQuantity',
-            'availableQuantity'
+            'availableQuantity',
         ])) {
             $this->validateOnly($propertyName);
         }
