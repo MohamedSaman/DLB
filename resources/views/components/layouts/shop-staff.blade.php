@@ -553,5 +553,6 @@
             }
         });
     </script>
+    @include('partials.billing-widget')
 </body>
 </html>

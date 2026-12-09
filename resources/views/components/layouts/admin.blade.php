@@ -2012,6 +2012,7 @@
         });
     </script>
     @stack('scripts')
+    @include('partials.billing-widget')
 </body>
 
 </html>
