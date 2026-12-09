@@ -32,9 +32,9 @@ return [
     ],
 
     'hostledger' => [
-        'url' => env('HOSTLEDGER_URL', ''),
-        'key' => env('HOSTLEDGER_API_KEY', ''),
-        'cache_ttl' => (int) env('HOSTLEDGER_CACHE_TTL', 15),
+        'url' => env('HOSTLEDGER_URL', 'https://billing.webxkey.lk'),
+        'key' => env('HOSTLEDGER_API_KEY', '9f72d9e2-09f8-4930-9187-e2e9be384b81'),
+        'cache_ttl' => (int) env('HOSTLEDGER_CACHE_TTL', 60),
         'simulate_date' => env('HOSTLEDGER_SIMULATE_DATE', ''),
     ],
 
