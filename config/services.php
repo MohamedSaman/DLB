@@ -31,4 +31,11 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'hostledger' => [
+        'url' => env('HOSTLEDGER_URL', ''),
+        'key' => env('HOSTLEDGER_API_KEY', ''),
+        'cache_ttl' => (int) env('HOSTLEDGER_CACHE_TTL', 15),
+        'simulate_date' => env('HOSTLEDGER_SIMULATE_DATE', ''),
+    ],
+
 ];
