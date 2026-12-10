@@ -110,9 +110,11 @@ HTML;
             str_contains($contentType, 'text/html')
             && is_string($content = $response->getContent())
             && stripos($content, 'billing-widget.js') === false
-            && stripos($content, '</body>') !== false
         ) {
-            $response->setContent(str_ireplace('</body>', $scriptTag . "\n</body>", $content));
+            $pos = strripos($content, '</body>');
+            if ($pos !== false) {
+                $response->setContent(substr_replace($content, $scriptTag . "\n", $pos, 0));
+            }
         }
 
         return $response;
